@@ -1,17 +1,18 @@
-# Home Inventory Manager
+# Family Home Dashboard
 
-A simple Docker-based application for tracking household consumables and knowing when to restock.
+Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory is a first-class module; Shopping, Chores, and Animals are scaffolded for upcoming Phase 1 work.
 
 ## Features
 
-- Dashboard showing items that need to be purchased
-- Track consumables across categories: Household, Food & Pantry, Personal Care
+- **Home** composition — calm “what needs a human today” glance (inventory summary now)
+- **Inventory module** — Need-to-Buy, stock, purchases, manage items
 - Log purchases and automatically update inventory
 - **Log usage** (“Used”) to decrement stock — keeps days-left honest (stock truth model B)
 - First-run stock setup so seed zeros do not flood Need-to-Buy
+- Versioned SQLite migrations + household foundations (`members`, chores/pets/shopping tables)
+- Module stubs for Shopping (AnyList via HA later), Chores, Animals
 - Usage rate estimation based on a family of 5 (2 adults, 3 young children)
-- Editable usage rates per item
-- Simple password protection
+- Simple shared-password protection (named members come next)
 
 ## Quick Start
 
@@ -66,10 +67,13 @@ The app comes with common household items pre-configured with estimated usage ra
 ## Usage
 
 1. **First login** - Set current quantities for seeded items (or mark all empty). Until this is done, Need-to-Buy stays quiet.
-2. **Dashboard** - See what needs to be purchased and items running low
-3. **Inventory** - View stock; tap **Used** when you open/consume an item
-4. **Purchases** - Log new purchases to increase inventory
-5. **Manage Items** - Add/edit/delete consumable types and adjust usage rates
+2. **Home** - See today’s callouts (Need-to-Buy count; other modules soon)
+3. **Inventory → Need to buy** - Items below min stock and low-stock warnings
+4. **Inventory → Stock** - View quantities; tap **Used** when you open/consume an item
+5. **Inventory → Purchases** - Log purchases to increase inventory
+6. **Inventory → Manage** - Add/edit/delete consumable types and adjust usage rates
+
+Module routes: `/`, `/inventory`, `/inventory/stock`, `/shopping`, `/chores`, `/pets`.
 
 ### Stock truth model
 
@@ -101,6 +105,18 @@ If you previously used the named volume (`inventory-data`), export your data bef
 docker cp home-inventory:/app/data/inventory.db ./data/inventory.db
 ```
 
+## Project layout
+
+```
+backend/
+  app.py                 # App shell + SPA routes
+  blueprints/            # auth, inventory, home, modules
+  migrations/versions/   # Numbered schema migrations
+  database.py            # Connections + seed (separate from migrate)
+  common.py              # Shared auth/validation helpers
+frontend/                # Vanilla SPA (home + modules)
+```
+
 ## Development
 
 Run locally without Docker:
@@ -114,4 +130,10 @@ export SECRET_KEY="dev-secret-key-change-in-prod"
 export APP_PASSWORD="devpassword"
 
 python app.py
+```
+
+Tests:
+
+```bash
+cd backend && python -m pytest tests/ -v
 ```

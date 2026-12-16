@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Home Inventory Manager</title>
+    <title>Family Home</title>
     <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
     <!-- Login Screen -->
     <div id="login-screen" class="screen">
         <div class="login-container">
-            <h1>Home Inventory</h1>
+            <h1>Family Home</h1>
             <p>Enter password to continue</p>
             <form id="login-form">
                 <input type="password" id="password-input" placeholder="Password" required>
@@ -24,158 +24,213 @@
     <div id="app-screen" class="screen hidden">
         <!-- Header -->
         <header>
-            <h1>Home Inventory<span id="env-badge" class="env-badge hidden"></span></h1>
-            <nav>
-                <button class="nav-btn active" data-view="dashboard">Dashboard</button>
+            <h1>Family Home<span id="env-badge" class="env-badge hidden"></span></h1>
+            <nav class="module-nav" aria-label="Modules">
+                <button class="nav-btn active" data-view="home">Home</button>
                 <button class="nav-btn" data-view="inventory">Inventory</button>
-                <button class="nav-btn" data-view="purchases">Purchases</button>
-                <button class="nav-btn" data-view="manage">Manage Items</button>
+                <button class="nav-btn" data-view="shopping">Shopping</button>
+                <button class="nav-btn" data-view="chores">Chores</button>
+                <button class="nav-btn" data-view="pets">Animals</button>
             </nav>
             <button id="settings-btn">Settings</button>
             <button id="logout-btn">Logout</button>
         </header>
 
         <!-- Mobile Navigation -->
-        <nav id="mobile-nav" class="mobile-nav">
-            <button class="mobile-nav-btn active" data-view="dashboard">
-                <span class="nav-icon">📊</span>
-                <span class="nav-label">Dashboard</span>
+        <nav id="mobile-nav" class="mobile-nav" aria-label="Modules">
+            <button class="mobile-nav-btn active" data-view="home">
+                <span class="nav-icon">⌂</span>
+                <span class="nav-label">Home</span>
             </button>
             <button class="mobile-nav-btn" data-view="inventory">
-                <span class="nav-icon">📦</span>
+                <span class="nav-icon">▣</span>
                 <span class="nav-label">Inventory</span>
             </button>
-            <button class="mobile-nav-btn" data-view="purchases">
-                <span class="nav-icon">🛒</span>
-                <span class="nav-label">Purchases</span>
+            <button class="mobile-nav-btn" data-view="shopping">
+                <span class="nav-icon">☰</span>
+                <span class="nav-label">Shopping</span>
             </button>
-            <button class="mobile-nav-btn" data-view="manage">
-                <span class="nav-icon">📝</span>
-                <span class="nav-label">Manage</span>
+            <button class="mobile-nav-btn" data-view="chores">
+                <span class="nav-icon">✓</span>
+                <span class="nav-label">Chores</span>
+            </button>
+            <button class="mobile-nav-btn" data-view="pets">
+                <span class="nav-icon">◎</span>
+                <span class="nav-label">Animals</span>
             </button>
         </nav>
 
-        <!-- Dashboard View -->
-        <main id="dashboard-view" class="view">
-            <div class="stats-bar">
-                <div class="stat-card urgent">
-                    <span class="stat-number" id="stat-needs-purchase">0</span>
-                    <span class="stat-label">Need to Buy</span>
-                </div>
-                <div class="stat-card">
-                    <span class="stat-number" id="stat-total">0</span>
-                    <span class="stat-label">Items Tracked</span>
-                </div>
-                <div class="stat-card">
-                    <span class="stat-number" id="stat-recent">0</span>
-                    <span class="stat-label">Purchases (7d)</span>
-                </div>
-            </div>
-
-            <div class="section">
-                <h2>Items to Purchase</h2>
-                <div class="filter-bar">
-                    <select id="dashboard-category-filter">
-                        <option value="">All Categories</option>
-                    </select>
-                </div>
-                <div id="needs-purchase-list" class="items-grid"></div>
-            </div>
-
-            <div class="section">
-                <h2>Low Stock (Less than 7 days)</h2>
-                <div id="low-stock-list" class="items-grid"></div>
-            </div>
+        <!-- Home composition -->
+        <main id="home-view" class="view">
+            <section class="home-hero">
+                <p class="home-brand">Family Home</p>
+                <h2 id="home-headline">Today at home</h2>
+                <p id="home-supporting" class="home-supporting"></p>
+            </section>
+            <section class="home-callouts" id="home-callouts" aria-label="What needs attention"></section>
+            <section class="home-modules" id="home-modules" aria-label="Modules"></section>
         </main>
 
-        <!-- Inventory View -->
+        <!-- Inventory module (existing inventory surfaces) -->
         <main id="inventory-view" class="view hidden">
-            <div class="section">
-                <h2>Current Inventory</h2>
-                <div class="filter-bar">
-                    <select id="inventory-category-filter">
-                        <option value="">All Categories</option>
-                    </select>
-                </div>
-                <div id="inventory-list" class="items-list"></div>
-            </div>
-        </main>
-
-        <!-- Purchases View -->
-        <main id="purchases-view" class="view hidden">
-            <div class="section">
-                <div class="section-header">
-                    <h2>Log New Purchase</h2>
-                </div>
-                <form id="purchase-form" class="form-inline">
-                    <select id="purchase-item" required>
-                        <option value="">Select Item</option>
-                    </select>
-                    <input type="number" id="purchase-quantity" placeholder="Quantity" step="0.1" min="0" required>
-                    <input type="date" id="purchase-date">
-                    <input type="number" id="purchase-price" placeholder="Price (optional)" step="0.01" min="0">
-                    <button type="submit">Add Purchase</button>
-                </form>
+            <div class="module-subnav" role="tablist" aria-label="Inventory sections">
+                <button type="button" class="subnav-btn active" data-inventory-tab="overview">Need to buy</button>
+                <button type="button" class="subnav-btn" data-inventory-tab="stock">Stock</button>
+                <button type="button" class="subnav-btn" data-inventory-tab="purchases">Purchases</button>
+                <button type="button" class="subnav-btn" data-inventory-tab="manage">Manage</button>
             </div>
 
-            <div class="section">
-                <h2>Recent Purchases</h2>
-                <div id="purchases-list"></div>
-            </div>
-        </main>
-
-        <!-- Manage Items View -->
-        <main id="manage-view" class="view hidden">
-            <div class="section">
-                <div class="section-header">
-                    <h2>Add New Item</h2>
+            <div id="inventory-tab-overview" class="inventory-tab">
+                <div class="stats-bar">
+                    <div class="stat-card urgent">
+                        <span class="stat-number" id="stat-needs-purchase">0</span>
+                        <span class="stat-label">Need to Buy</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-number" id="stat-total">0</span>
+                        <span class="stat-label">Items Tracked</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-number" id="stat-recent">0</span>
+                        <span class="stat-label">Purchases (7d)</span>
+                    </div>
                 </div>
-                <form id="add-item-form" class="form-grid">
-                    <div class="form-row">
-                        <label>Category</label>
-                        <select id="new-item-category" required></select>
+
+                <div class="section">
+                    <h2>Items to Purchase</h2>
+                    <div class="filter-bar">
+                        <select id="dashboard-category-filter">
+                            <option value="">All Categories</option>
+                        </select>
                     </div>
-                    <div class="form-row">
-                        <label>Name</label>
-                        <input type="text" id="new-item-name" required>
+                    <div id="needs-purchase-list" class="items-grid"></div>
+                </div>
+
+                <div class="section">
+                    <h2>Low Stock (Less than 7 days)</h2>
+                    <div id="low-stock-list" class="items-grid"></div>
+                </div>
+            </div>
+
+            <div id="inventory-tab-stock" class="inventory-tab hidden">
+                <div class="section">
+                    <h2>Current Inventory</h2>
+                    <div class="filter-bar">
+                        <select id="inventory-category-filter">
+                            <option value="">All Categories</option>
+                        </select>
                     </div>
-                    <div class="form-row">
-                        <label>Unit</label>
-                        <input type="text" id="new-item-unit" placeholder="e.g., rolls, bottles, boxes" required>
+                    <div id="inventory-list" class="items-list"></div>
+                </div>
+            </div>
+
+            <div id="inventory-tab-purchases" class="inventory-tab hidden">
+                <div class="section">
+                    <div class="section-header">
+                        <h2>Log New Purchase</h2>
                     </div>
-                    <div class="form-row">
-                        <label>Usage Rate</label>
-                        <div class="usage-input">
-                            <input type="number" id="new-item-usage-rate" step="0.1" min="0" required>
-                            <span>per</span>
-                            <select id="new-item-usage-period">
-                                <option value="day">day</option>
-                                <option value="week" selected>week</option>
-                                <option value="month">month</option>
-                            </select>
+                    <form id="purchase-form" class="form-inline">
+                        <select id="purchase-item" required>
+                            <option value="">Select Item</option>
+                        </select>
+                        <input type="number" id="purchase-quantity" placeholder="Quantity" step="0.1" min="0" required>
+                        <input type="date" id="purchase-date">
+                        <input type="number" id="purchase-price" placeholder="Price (optional)" step="0.01" min="0">
+                        <button type="submit">Add Purchase</button>
+                    </form>
+                </div>
+
+                <div class="section">
+                    <h2>Recent Purchases</h2>
+                    <div id="purchases-list"></div>
+                </div>
+            </div>
+
+            <div id="inventory-tab-manage" class="inventory-tab hidden">
+                <div class="section">
+                    <div class="section-header">
+                        <h2>Add New Item</h2>
+                    </div>
+                    <form id="add-item-form" class="form-grid">
+                        <div class="form-row">
+                            <label>Category</label>
+                            <select id="new-item-category" required></select>
                         </div>
-                    </div>
-                    <div class="form-row">
-                        <label>Min Stock Level</label>
-                        <input type="number" id="new-item-min-stock" step="0.1" min="0" required>
-                    </div>
-                    <div class="form-row">
-                        <label>Notes</label>
-                        <textarea id="new-item-notes" rows="2"></textarea>
-                    </div>
-                    <button type="submit">Add Item</button>
-                </form>
-            </div>
-
-            <div class="section">
-                <h2>Manage Existing Items</h2>
-                <div class="filter-bar">
-                    <select id="manage-category-filter">
-                        <option value="">All Categories</option>
-                    </select>
+                        <div class="form-row">
+                            <label>Name</label>
+                            <input type="text" id="new-item-name" required>
+                        </div>
+                        <div class="form-row">
+                            <label>Unit</label>
+                            <input type="text" id="new-item-unit" placeholder="e.g., rolls, bottles, boxes" required>
+                        </div>
+                        <div class="form-row">
+                            <label>Usage Rate</label>
+                            <div class="usage-input">
+                                <input type="number" id="new-item-usage-rate" step="0.1" min="0" required>
+                                <span>per</span>
+                                <select id="new-item-usage-period">
+                                    <option value="day">day</option>
+                                    <option value="week" selected>week</option>
+                                    <option value="month">month</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <label>Min Stock Level</label>
+                            <input type="number" id="new-item-min-stock" step="0.1" min="0" required>
+                        </div>
+                        <div class="form-row">
+                            <label>Notes</label>
+                            <textarea id="new-item-notes" rows="2"></textarea>
+                        </div>
+                        <button type="submit">Add Item</button>
+                    </form>
                 </div>
-                <div id="manage-items-list" class="items-list"></div>
+
+                <div class="section">
+                    <h2>Manage Existing Items</h2>
+                    <div class="filter-bar">
+                        <select id="manage-category-filter">
+                            <option value="">All Categories</option>
+                        </select>
+                    </div>
+                    <div id="manage-items-list" class="items-list"></div>
+                </div>
             </div>
+        </main>
+
+        <!-- Module stubs -->
+        <main id="shopping-view" class="view hidden">
+            <section class="module-stub">
+                <h2>Shopping</h2>
+                <p id="shopping-stub-summary">
+                    Need-to-Buy will push one-way to AnyList via Home Assistant.
+                    Voice and aisle UX stay in AnyList.
+                </p>
+                <p class="module-stub-note">Coming soon — schema foundations are in place.</p>
+                <button type="button" class="btn-secondary" data-view="inventory">Open inventory Need-to-Buy</button>
+            </section>
+        </main>
+
+        <main id="chores-view" class="view hidden">
+            <section class="module-stub">
+                <h2>Chores</h2>
+                <p id="chores-stub-summary">
+                    Chore board with cadence, assignees, and completion history.
+                </p>
+                <p class="module-stub-note">Coming soon — tables ready for the next Phase 1 PR.</p>
+            </section>
+        </main>
+
+        <main id="pets-view" class="view hidden">
+            <section class="module-stub">
+                <h2>Animals</h2>
+                <p id="pets-stub-summary">
+                    Pet care routines (feed, walk, meds) with who-did-it logs.
+                </p>
+                <p class="module-stub-note">Coming soon — tables ready for the next Phase 1 PR.</p>
+            </section>
         </main>
     </div>
 
@@ -311,7 +366,7 @@
             </div>
             <div class="settings-section">
                 <h4>Data Backup</h4>
-                <p>Download your inventory database for backup or migration.</p>
+                <p>Download your household database for backup or migration.</p>
                 <button id="download-backup-btn" type="button">Download Backup</button>
             </div>
             <div class="settings-section">
