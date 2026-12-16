@@ -2,16 +2,21 @@ from contextlib import contextmanager
 import sqlite3
 from config import Config
 
-def get_db():
-    conn = sqlite3.connect(Config.DATABASE_PATH)
+def _connect():
+    """Open a SQLite connection with WAL and foreign keys enabled."""
+    conn = sqlite3.connect(Config.DATABASE_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA journal_mode=WAL')
+    conn.execute('PRAGMA foreign_keys=ON')
     return conn
+
+def get_db():
+    return _connect()
 
 @contextmanager
 def get_db_connection():
     """Context manager for database connections with automatic commit/rollback."""
-    conn = sqlite3.connect(Config.DATABASE_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = _connect()
     try:
         yield conn
         conn.commit()
@@ -174,7 +179,7 @@ def init_db():
         )
     ''')
 
-    # Usage log table (for tracking actual usage and improving estimates)
+    # Usage log table (tracks explicit "Used" events that decrement stock)
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS usage_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -184,6 +189,15 @@ def init_db():
             notes TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (consumable_type_id) REFERENCES consumable_types(id)
+        )
+    ''')
+
+    # App settings (key/value) — used for first-run stock setup completion
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
 

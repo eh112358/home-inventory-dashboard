@@ -45,11 +45,17 @@ Provide a simple, reliable way to track household consumable inventory and know 
 - Per-item customizable usage rates
 - 27 pre-configured consumable items across 3 categories
 - Categories: Household, Food & Pantry, Personal Care
+- First-run / bulk stock setup so seed quantity `0` does not flood Need-to-Buy
 
 ### Purchase Logging
 - Log purchases with quantity, date, and optional price
 - Automatic inventory quantity updates
 - Purchase history with deletion capability
+
+### Usage Logging (stock truth model B)
+- Explicit “Used” / opened events decrement quantity and write `usage_log`
+- Days-left estimates remain predictive only when usage (or manual edits) keep quantity honest
+- No background time decay
 
 ### Item Management
 - Add/edit/delete consumable types
@@ -108,17 +114,21 @@ homeinventory-backup/
 | consumable_types | Product definitions with usage rates |
 | inventory | Current stock levels per item |
 | purchases | Purchase history |
-| usage_log | *Unused - candidate for removal* |
+| usage_log | Explicit usage events that decrement stock |
+| app_settings | App flags (e.g. first-run stock setup complete) |
 
 ### API Endpoints
 - `POST /api/auth/login` - Authentication
 - `GET /api/categories` - List categories
 - `GET/POST/PUT/DELETE /api/consumables` - Item management
 - `PUT /api/inventory/<id>` - Update stock levels
+- `POST /api/usage` - Log usage (decrement stock)
+- `GET /api/setup/status` - First-run stock setup status
+- `POST /api/setup/stock` - Bulk set quantities + complete setup
 - `GET/POST/DELETE /api/purchases` - Purchase logging
 - `GET /api/dashboard` - Dashboard data with calculations
 - `GET /api/stats` - Summary statistics
-- `GET/POST /api/backup/*` - Backup and restore
+- `GET/POST /api/backup/*` - Backup and restore (restore ⇒ restart container)
 
 ---
 
@@ -230,3 +240,4 @@ The following are explicitly **not** goals for this project:
 | Date | Version | Changes |
 |------|---------|---------|
 | 2026-02-09 | 1.0 | Initial specification |
+| 2026-12-16 | 1.1 | Phase 0: usage logging, first-run stock setup, single worker, CI gate |

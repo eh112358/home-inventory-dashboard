@@ -131,7 +131,14 @@ def upload_backup():
     # Save uploaded file
     file.save(db_path)
 
-    return jsonify({'success': True, 'message': 'Database restored successfully'})
+    return jsonify({
+        'success': True,
+        'message': (
+            'Database restored successfully. Restart the container so the app '
+            'reopens the database file: docker compose restart'
+        ),
+        'restart_required': True
+    })
 
 # Categories endpoints
 @app.route('/api/categories', methods=['GET'])
@@ -288,7 +295,9 @@ def update_inventory(consumable_id):
             SET current_quantity = ?, custom_usage_rate = ?, last_updated = CURRENT_TIMESTAMP
             WHERE consumable_type_id = ?
         ''', (current_quantity, custom_usage_rate, consumable_id))
-    
+        # Any explicit stock edit means the household is managing inventory
+        _set_stock_setup_complete(cursor, True)
+
     return jsonify({'success': True})
 
 # Purchases endpoints
@@ -360,7 +369,8 @@ def create_purchase():
             SET current_quantity = current_quantity + ?, last_updated = CURRENT_TIMESTAMP
             WHERE consumable_type_id = ?
         ''', (quantity, int(consumable_type_id)))
-    
+        _set_stock_setup_complete(cursor, True)
+
     return jsonify({'success': True}), 201
 
 @app.route('/api/purchases/<int:id>', methods=['DELETE'])
@@ -376,7 +386,8 @@ def delete_purchase(id):
     if purchase:
         cursor.execute('''
             UPDATE inventory
-            SET current_quantity = current_quantity - ?, last_updated = CURRENT_TIMESTAMP
+            SET current_quantity = MAX(0, current_quantity - ?),
+                last_updated = CURRENT_TIMESTAMP
             WHERE consumable_type_id = ?
         ''', (purchase['quantity'], purchase['consumable_type_id']))
 
@@ -385,12 +396,173 @@ def delete_purchase(id):
     conn.close()
     return jsonify({'success': True})
 
+
+# Usage logging — stock truth model B (explicit Used / opened events)
+@app.route('/api/usage', methods=['POST'])
+@login_required
+def create_usage():
+    data = request.get_json() or {}
+
+    consumable_type_id, err = validate_positive_number(data.get('consumable_type_id'), 'consumable_type_id')
+    if err:
+        return jsonify({'error': err}), 400
+
+    quantity, err = validate_positive_number(data.get('quantity'), 'quantity')
+    if err:
+        return jsonify({'error': err}), 400
+
+    notes, err = validate_string(data.get('notes'), 'notes', required=False)
+    if err:
+        return jsonify({'error': err}), 400
+
+    conn = get_db()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            'SELECT current_quantity FROM inventory WHERE consumable_type_id = ?',
+            (int(consumable_type_id),)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return jsonify({'error': 'Consumable not found in inventory'}), 404
+
+        cursor.execute('''
+            INSERT INTO usage_log
+            (consumable_type_id, quantity_used, usage_date, notes)
+            VALUES (?, ?, ?, ?)
+        ''', (
+            int(consumable_type_id),
+            quantity,
+            data.get('usage_date', datetime.now().strftime('%Y-%m-%d')),
+            notes
+        ))
+        cursor.execute('''
+            UPDATE inventory
+            SET current_quantity = MAX(0, current_quantity - ?),
+                last_updated = CURRENT_TIMESTAMP
+            WHERE consumable_type_id = ?
+        ''', (quantity, int(consumable_type_id)))
+        _set_stock_setup_complete(cursor, True)
+        cursor.execute(
+            'SELECT current_quantity FROM inventory WHERE consumable_type_id = ?',
+            (int(consumable_type_id),)
+        )
+        new_qty = cursor.fetchone()['current_quantity']
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    return jsonify({'success': True, 'current_quantity': new_qty}), 201
+
+
+def _is_stock_setup_complete(cursor):
+    """Return whether initial stock setup has been marked complete."""
+    cursor.execute(
+        "SELECT value FROM app_settings WHERE key = 'stock_setup_complete'"
+    )
+    row = cursor.fetchone()
+    return bool(row and row['value'] == '1')
+
+
+def _set_stock_setup_complete(cursor, complete=True):
+    cursor.execute('''
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('stock_setup_complete', ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = CURRENT_TIMESTAMP
+    ''', ('1' if complete else '0',))
+
+
+def _resolve_stock_setup_complete(cursor, conn=None):
+    """
+    Return setup completion, auto-completing for DBs that already have stock activity
+    (purchases, usage, or any quantity > 0) so legacy installs are not stuck.
+    """
+    if _is_stock_setup_complete(cursor):
+        return True
+
+    cursor.execute('SELECT COUNT(*) AS c FROM purchases')
+    purchase_count = cursor.fetchone()['c']
+    cursor.execute('SELECT COUNT(*) AS c FROM usage_log')
+    usage_count = cursor.fetchone()['c']
+    cursor.execute(
+        'SELECT COUNT(*) AS c FROM inventory WHERE current_quantity > 0'
+    )
+    stocked_count = cursor.fetchone()['c']
+    if purchase_count > 0 or usage_count > 0 or stocked_count > 0:
+        _set_stock_setup_complete(cursor, True)
+        if conn is not None:
+            conn.commit()
+        return True
+    return False
+
+
+@app.route('/api/setup/status', methods=['GET'])
+@login_required
+def get_setup_status():
+    conn = get_db()
+    cursor = conn.cursor()
+    complete = _resolve_stock_setup_complete(cursor, conn)
+    cursor.execute('SELECT COUNT(*) AS c FROM consumable_types')
+    total_items = cursor.fetchone()['c']
+    conn.close()
+    return jsonify({
+        'stock_setup_complete': complete,
+        'needs_stock_setup': (not complete) and total_items > 0,
+        'total_items': total_items
+    })
+
+
+@app.route('/api/setup/stock', methods=['POST'])
+@login_required
+def complete_stock_setup():
+    """Bulk-set initial quantities and mark first-run stock setup complete."""
+    data = request.get_json() or {}
+    items = data.get('items')
+    if items is None:
+        items = []
+    if not isinstance(items, list):
+        return jsonify({'error': 'items must be a list'}), 400
+
+    updates = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            return jsonify({'error': 'each item must be an object'}), 400
+        consumable_id, err = validate_positive_number(
+            entry.get('consumable_type_id'), 'consumable_type_id'
+        )
+        if err:
+            return jsonify({'error': err}), 400
+        qty, err = validate_positive_number(
+            entry.get('current_quantity'), 'current_quantity', allow_zero=True
+        )
+        if err:
+            return jsonify({'error': err}), 400
+        updates.append((qty, int(consumable_id)))
+
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        for qty, consumable_id in updates:
+            cursor.execute('''
+                UPDATE inventory
+                SET current_quantity = ?, last_updated = CURRENT_TIMESTAMP
+                WHERE consumable_type_id = ?
+            ''', (qty, consumable_id))
+        _set_stock_setup_complete(cursor, True)
+
+    return jsonify({'success': True, 'stock_setup_complete': True})
+
 # Dashboard endpoint - items that need to be purchased
 @app.route('/api/dashboard', methods=['GET'])
 @login_required
 def get_dashboard():
     conn = get_db()
     cursor = conn.cursor()
+    setup_complete = _resolve_stock_setup_complete(cursor, conn)
 
     cursor.execute('''
         SELECT ct.*, c.name as category_name, c.icon as category_icon,
@@ -408,7 +580,7 @@ def get_dashboard():
     for row in cursor.fetchall():
         item = dict(row)
 
-        # Calculate days until empty
+        # Calculate days until empty (meaningful after usage logging keeps qty honest)
         usage_rate = item['effective_usage_rate'] or item['default_usage_rate']
         current_qty = item['current_quantity'] or 0
         period = item['usage_rate_period']
@@ -429,31 +601,18 @@ def get_dashboard():
             days_until_empty = 9999  # Use large number instead of infinity (JSON compatible)
 
         item['days_until_empty'] = round(days_until_empty, 1) if days_until_empty < 9999 else None
-        item['needs_purchase'] = current_qty <= item['min_stock_level']
-        item['low_stock'] = days_until_empty <= 7 and not item['needs_purchase']
+        # Until first-run stock setup finishes, seed zeros must not flood Need-to-Buy
+        if not setup_complete:
+            item['needs_purchase'] = False
+            item['low_stock'] = False
+        else:
+            item['needs_purchase'] = current_qty <= item['min_stock_level']
+            item['low_stock'] = days_until_empty <= 7 and not item['needs_purchase']
 
         items.append(item)
 
     conn.close()
     return jsonify(items)
-
-# Usage rate update endpoint
-@app.route('/api/usage-rate/<int:consumable_id>', methods=['PUT'])
-@login_required
-def update_usage_rate(consumable_id):
-    data = request.get_json() or {}
-    conn = get_db()
-    cursor = conn.cursor()
-
-    cursor.execute('''
-        UPDATE inventory
-        SET custom_usage_rate = ?, last_updated = CURRENT_TIMESTAMP
-        WHERE consumable_type_id = ?
-    ''', (data.get('usage_rate'), consumable_id))
-
-    conn.commit()
-    conn.close()
-    return jsonify({'success': True})
 
 # Stats endpoint
 @app.route('/api/stats', methods=['GET'])
@@ -461,15 +620,18 @@ def update_usage_rate(consumable_id):
 def get_stats():
     conn = get_db()
     cursor = conn.cursor()
+    setup_complete = _resolve_stock_setup_complete(cursor, conn)
 
-    # Count items needing purchase
-    cursor.execute('''
-        SELECT COUNT(*) as count
-        FROM inventory i
-        JOIN consumable_types ct ON i.consumable_type_id = ct.id
-        WHERE i.current_quantity <= ct.min_stock_level
-    ''')
-    needs_purchase = cursor.fetchone()['count']
+    if setup_complete:
+        cursor.execute('''
+            SELECT COUNT(*) as count
+            FROM inventory i
+            JOIN consumable_types ct ON i.consumable_type_id = ct.id
+            WHERE i.current_quantity <= ct.min_stock_level
+        ''')
+        needs_purchase = cursor.fetchone()['count']
+    else:
+        needs_purchase = 0
 
     # Total items tracked
     cursor.execute('SELECT COUNT(*) as count FROM consumable_types')
@@ -486,7 +648,9 @@ def get_stats():
     return jsonify({
         'needs_purchase': needs_purchase,
         'total_items': total_items,
-        'recent_purchases': recent_purchases
+        'recent_purchases': recent_purchases,
+        'stock_setup_complete': setup_complete,
+        'needs_stock_setup': (not setup_complete) and total_items > 0
     })
 
 if __name__ == '__main__':

@@ -1,10 +1,7 @@
 Based on my comprehensive exploration, here are my recommendations for simplifying your home inventory dashboard:
 
 High-Priority Simplifications (Quick Wins)
-1. Remove Unused usage_log Table
-This table exists in the schema but is never populated or used
-Saves database complexity and maintenance overhead
-No user impact since it's completely unused
+1. ~~Remove Unused usage_log Table~~ — **Done (Phase 0):** `usage_log` is now written by `POST /api/usage` (stock truth model B).
 2. Consolidate Duplicate Navigation
 You have both desktop nav (top) and mobile nav (bottom) with identical functionality
 Use a single nav component with CSS media queries for positioning
