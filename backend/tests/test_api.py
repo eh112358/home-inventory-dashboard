@@ -478,6 +478,138 @@ class TestStats:
 
 
 # =============================================================================
+# Usage Logging Tests (stock truth model B)
+# =============================================================================
+
+class TestUsage:
+    def test_log_usage_decrements_inventory(self, authenticated_client):
+        """Test logging usage decrements stock and writes usage_log."""
+        response = authenticated_client.get('/api/consumables')
+        items = json.loads(response.data)
+        item_id = items[0]['id']
+
+        authenticated_client.put(
+            f'/api/inventory/{item_id}',
+            data=json.dumps({'current_quantity': 10.0}),
+            content_type='application/json'
+        )
+
+        response = authenticated_client.post(
+            '/api/usage',
+            data=json.dumps({'consumable_type_id': item_id, 'quantity': 3.0}),
+            content_type='application/json'
+        )
+        assert response.status_code == 201
+        data = json.loads(response.data)
+        assert data['success'] is True
+        assert data['current_quantity'] == 7.0
+
+        response = authenticated_client.get('/api/consumables')
+        items = json.loads(response.data)
+        updated = next(i for i in items if i['id'] == item_id)
+        assert updated['current_quantity'] == 7.0
+
+    def test_log_usage_floors_at_zero(self, authenticated_client):
+        """Test usage cannot drive quantity below zero."""
+        response = authenticated_client.get('/api/consumables')
+        items = json.loads(response.data)
+        item_id = items[0]['id']
+
+        authenticated_client.put(
+            f'/api/inventory/{item_id}',
+            data=json.dumps({'current_quantity': 2.0}),
+            content_type='application/json'
+        )
+
+        response = authenticated_client.post(
+            '/api/usage',
+            data=json.dumps({'consumable_type_id': item_id, 'quantity': 5.0}),
+            content_type='application/json'
+        )
+        assert response.status_code == 201
+        data = json.loads(response.data)
+        assert data['current_quantity'] == 0.0
+
+    def test_log_usage_requires_positive_quantity(self, authenticated_client):
+        """Test usage with zero/negative quantity fails."""
+        response = authenticated_client.get('/api/consumables')
+        items = json.loads(response.data)
+        item_id = items[0]['id']
+
+        response = authenticated_client.post(
+            '/api/usage',
+            data=json.dumps({'consumable_type_id': item_id, 'quantity': 0}),
+            content_type='application/json'
+        )
+        assert response.status_code == 400
+
+
+# =============================================================================
+# First-run Stock Setup Tests
+# =============================================================================
+
+class TestStockSetup:
+    def test_fresh_db_needs_stock_setup(self, authenticated_client):
+        """Test a fresh seed DB reports needs_stock_setup."""
+        response = authenticated_client.get('/api/setup/status')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['needs_stock_setup'] is True
+        assert data['stock_setup_complete'] is False
+
+    def test_fresh_dashboard_suppresses_need_to_buy_noise(self, authenticated_client):
+        """Test all-zero seed does not flood Need-to-Buy before setup."""
+        response = authenticated_client.get('/api/stats')
+        stats = json.loads(response.data)
+        assert stats['needs_stock_setup'] is True
+        assert stats['needs_purchase'] == 0
+
+        response = authenticated_client.get('/api/dashboard')
+        items = json.loads(response.data)
+        assert all(not i['needs_purchase'] for i in items)
+
+    def test_complete_stock_setup_with_quantities(self, authenticated_client):
+        """Test bulk setup sets quantities and clears the setup gate."""
+        response = authenticated_client.get('/api/consumables')
+        items = json.loads(response.data)
+        payload = {
+            'items': [
+                {'consumable_type_id': items[0]['id'], 'current_quantity': 12.0},
+                {'consumable_type_id': items[1]['id'], 'current_quantity': 0.0},
+            ]
+        }
+        response = authenticated_client.post(
+            '/api/setup/stock',
+            data=json.dumps(payload),
+            content_type='application/json'
+        )
+        assert response.status_code == 200
+        assert json.loads(response.data)['stock_setup_complete'] is True
+
+        response = authenticated_client.get('/api/setup/status')
+        assert json.loads(response.data)['needs_stock_setup'] is False
+
+        response = authenticated_client.get('/api/consumables')
+        updated = {i['id']: i for i in json.loads(response.data)}
+        assert updated[items[0]['id']]['current_quantity'] == 12.0
+        assert updated[items[1]['id']]['current_quantity'] == 0.0
+
+    def test_mark_all_empty_completes_setup(self, authenticated_client):
+        """Test empty items list still marks setup complete (zeros are intentional)."""
+        response = authenticated_client.post(
+            '/api/setup/stock',
+            data=json.dumps({'items': []}),
+            content_type='application/json'
+        )
+        assert response.status_code == 200
+
+        response = authenticated_client.get('/api/stats')
+        stats = json.loads(response.data)
+        assert stats['stock_setup_complete'] is True
+        assert stats['needs_purchase'] > 0
+
+
+# =============================================================================
 # Input Validation Tests
 # =============================================================================
 

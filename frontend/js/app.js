@@ -30,6 +30,7 @@ let categories = [];
 let consumables = [];
 let currentView = 'dashboard';
 let collapsedCategories = JSON.parse(localStorage.getItem('collapsedCategories') || '{}');
+let stockSetupComplete = true;
 
 // Environment indicator
 async function loadEnvironment() {
@@ -126,7 +127,10 @@ function setupEventListeners() {
     document.getElementById('add-item-form').addEventListener('submit', handleAddItem);
     document.getElementById('edit-item-form').addEventListener('submit', handleEditItem);
     document.getElementById('quick-purchase-form').addEventListener('submit', handleQuickPurchase);
+    document.getElementById('usage-form').addEventListener('submit', handleUsage);
     document.getElementById('delete-item-btn').addEventListener('click', handleDeleteItem);
+    document.getElementById('stock-setup-save-btn').addEventListener('click', saveStockSetup);
+    document.getElementById('stock-setup-empty-btn').addEventListener('click', markAllStockEmpty);
 
     // Modals
     document.querySelectorAll('.close-modal').forEach(btn => {
@@ -185,7 +189,20 @@ async function showApp() {
     appScreen.classList.remove('hidden');
 
     await loadCategories();
+    await checkStockSetup();
     switchView('dashboard');
+}
+
+async function checkStockSetup() {
+    try {
+        const status = await api('/setup/status');
+        stockSetupComplete = !!status.stock_setup_complete;
+        if (status.needs_stock_setup) {
+            await openStockSetupModal();
+        }
+    } catch {
+        stockSetupComplete = true;
+    }
 }
 
 // View switching
@@ -260,9 +277,12 @@ function populateCategorySelects() {
 
 async function loadDashboard() {
     const stats = await api('/stats');
+    stockSetupComplete = stats.stock_setup_complete !== false;
     document.getElementById('stat-needs-purchase').textContent = stats.needs_purchase;
     document.getElementById('stat-total').textContent = stats.total_items;
     document.getElementById('stat-recent').textContent = stats.recent_purchases;
+
+    renderStockSetupBanner(!!stats.needs_stock_setup);
 
     const items = await api('/dashboard');
     const categoryFilter = document.getElementById('dashboard-category-filter').value;
@@ -276,6 +296,28 @@ async function loadDashboard() {
 
     renderItemsGridGrouped('needs-purchase-list', needsPurchase, true);
     renderItemsGridGrouped('low-stock-list', lowStock, false);
+}
+
+function renderStockSetupBanner(needsSetup) {
+    const dashboardView = document.getElementById('dashboard-view');
+    let banner = document.getElementById('stock-setup-banner');
+
+    if (!needsSetup) {
+        if (banner) banner.remove();
+        return;
+    }
+
+    if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'stock-setup-banner';
+        banner.className = 'stock-setup-banner';
+        banner.innerHTML = `
+            <p>Finish setting current stock so Need-to-Buy is based on what you actually have.</p>
+            <button type="button" id="stock-setup-banner-btn">Set stock now</button>
+        `;
+        dashboardView.insertBefore(banner, dashboardView.firstChild);
+        document.getElementById('stock-setup-banner-btn').addEventListener('click', openStockSetupModal);
+    }
 }
 
 async function loadInventory() {
@@ -370,12 +412,20 @@ function renderInventoryList() {
                     <span class="list-item-category">${escapeHtml(item.category_icon)} ${escapeHtml(item.category_name)}</span>
                     <span class="list-item-usage">${usageRate}/${escapeHtml(item.usage_rate_period.charAt(0))}</span>
                     <span class="list-item-min">Min: ${item.min_stock_level}</span>
+                    <button class="btn-usage" data-id="${item.id}" data-name="${escapeHtml(item.name)}" data-unit="${escapeHtml(item.unit)}">Used</button>
                     <button class="btn-edit" data-id="${item.id}">Edit</button>
                 </div>
             </div>
         `;
     }).join('');
 
+    container.querySelectorAll('.btn-usage').forEach(btn => {
+        btn.addEventListener('click', () => openUsageModal(
+            parseInt(btn.dataset.id),
+            btn.dataset.name,
+            btn.dataset.unit
+        ));
+    });
     container.querySelectorAll('.btn-edit').forEach(btn => {
         btn.addEventListener('click', () => openEditModal(parseInt(btn.dataset.id)));
     });
@@ -576,6 +626,98 @@ async function handleDeleteItem() {
     }
 }
 
+function openUsageModal(id, name, unit) {
+    document.getElementById('usage-item-id').value = id;
+    document.getElementById('usage-item-name').textContent =
+        `${name}${unit ? ` (${unit})` : ''}`;
+    document.getElementById('usage-quantity').value = '1';
+    document.getElementById('usage-modal').classList.remove('hidden');
+    document.getElementById('usage-quantity').focus();
+}
+
+async function handleUsage(e) {
+    e.preventDefault();
+    const id = parseInt(document.getElementById('usage-item-id').value);
+    const quantity = parseFloat(document.getElementById('usage-quantity').value);
+
+    await api('/usage', {
+        method: 'POST',
+        body: JSON.stringify({
+            consumable_type_id: id,
+            quantity
+        })
+    });
+
+    document.getElementById('usage-modal').classList.add('hidden');
+    await switchView(currentView);
+}
+
+async function openStockSetupModal() {
+    const items = await api('/consumables');
+    const list = document.getElementById('stock-setup-list');
+
+    if (!items.length) {
+        return;
+    }
+
+    const grouped = {};
+    items.forEach(item => {
+        if (!grouped[item.category_name]) grouped[item.category_name] = [];
+        grouped[item.category_name].push(item);
+    });
+
+    list.innerHTML = Object.entries(grouped).map(([category, catItems]) => `
+        <div class="stock-setup-category">
+            <strong>${escapeHtml(category)}</strong>
+            ${catItems.map(item => `
+                <div class="stock-setup-row">
+                    <span class="item-name">${escapeHtml(item.name)}</span>
+                    <span class="item-unit">${escapeHtml(item.unit)}</span>
+                    <input type="number"
+                           min="0"
+                           step="0.1"
+                           data-id="${item.id}"
+                           value="${item.current_quantity || 0}"
+                           aria-label="Quantity for ${escapeHtml(item.name)}">
+                </div>
+            `).join('')}
+        </div>
+    `).join('');
+
+    document.getElementById('stock-setup-modal').classList.remove('hidden');
+}
+
+function collectStockSetupItems() {
+    return Array.from(document.querySelectorAll('#stock-setup-list input[data-id]')).map(input => ({
+        consumable_type_id: parseInt(input.dataset.id),
+        current_quantity: parseFloat(input.value) || 0
+    }));
+}
+
+async function saveStockSetup() {
+    const items = collectStockSetupItems();
+    await api('/setup/stock', {
+        method: 'POST',
+        body: JSON.stringify({ items })
+    });
+    stockSetupComplete = true;
+    document.getElementById('stock-setup-modal').classList.add('hidden');
+    await loadDashboard();
+}
+
+async function markAllStockEmpty() {
+    if (!confirm('Mark every item as empty (quantity 0) and finish setup? Need-to-Buy will then show all low items.')) {
+        return;
+    }
+    await api('/setup/stock', {
+        method: 'POST',
+        body: JSON.stringify({ items: [] })
+    });
+    stockSetupComplete = true;
+    document.getElementById('stock-setup-modal').classList.add('hidden');
+    await loadDashboard();
+}
+
 async function handleQuickPurchase(e) {
     e.preventDefault();
 
@@ -692,7 +834,10 @@ async function handleRestoreUpload(e) {
         const result = await response.json();
 
         if (result.success) {
-            alert('Database restored successfully. The page will now reload.');
+            alert(
+                (result.message || 'Database restored successfully.') +
+                '\n\nThe page will reload. If you run Docker Compose, also run: docker compose restart'
+            );
             window.location.reload();
         } else {
             alert('Restore failed: ' + (result.error || 'Unknown error'));
@@ -840,6 +985,13 @@ function renderItemsGridGrouped(containerId, items, showUrgent) {
     container.querySelectorAll('.btn-purchase').forEach(btn => {
         btn.addEventListener('click', () => openQuickPurchase(parseInt(btn.dataset.id), btn.dataset.name));
     });
+    container.querySelectorAll('.btn-usage').forEach(btn => {
+        btn.addEventListener('click', () => openUsageModal(
+            parseInt(btn.dataset.id),
+            btn.dataset.name,
+            btn.dataset.unit
+        ));
+    });
     container.querySelectorAll('.btn-edit').forEach(btn => {
         btn.addEventListener('click', () => openEditModal(parseInt(btn.dataset.id)));
     });
@@ -870,6 +1022,9 @@ function renderItemCards(items, showUrgent) {
                     <span class="item-days ${daysClass}">${daysText}</span>
                 </div>
                 <div class="item-actions">
+                    <button class="btn-usage" data-id="${item.id}" data-name="${escapeHtml(item.name)}" data-unit="${escapeHtml(item.unit)}">
+                        Used
+                    </button>
                     <button class="btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
                         + Purchase
                     </button>

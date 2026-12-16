@@ -7,6 +7,8 @@ A simple Docker-based application for tracking household consumables and knowing
 - Dashboard showing items that need to be purchased
 - Track consumables across categories: Household, Food & Pantry, Personal Care
 - Log purchases and automatically update inventory
+- **Log usage** (“Used”) to decrement stock — keeps days-left honest (stock truth model B)
+- First-run stock setup so seed zeros do not flood Need-to-Buy
 - Usage rate estimation based on a family of 5 (2 adults, 3 young children)
 - Editable usage rates per item
 - Simple password protection
@@ -63,25 +65,34 @@ The app comes with common household items pre-configured with estimated usage ra
 
 ## Usage
 
-1. **Dashboard** - See what needs to be purchased and items running low
-2. **Inventory** - View current stock levels for all items
-3. **Purchases** - Log new purchases to update inventory
-4. **Manage Items** - Add/edit/delete consumable types and adjust usage rates
+1. **First login** - Set current quantities for seeded items (or mark all empty). Until this is done, Need-to-Buy stays quiet.
+2. **Dashboard** - See what needs to be purchased and items running low
+3. **Inventory** - View stock; tap **Used** when you open/consume an item
+4. **Purchases** - Log new purchases to increase inventory
+5. **Manage Items** - Add/edit/delete consumable types and adjust usage rates
+
+### Stock truth model
+
+Quantity changes only when you **purchase**, **log usage**, or **edit stock** manually. “Days left” is an estimate from current quantity ÷ usage rate — it stays useful when usage is logged. Background time decay is intentionally not used.
 
 ## Data Storage
 
 All data is stored in a SQLite database at `./data/inventory.db`. This directory is mounted directly into the container, so your data persists on your local filesystem.
+
+The Docker image runs **one Gunicorn worker** (with threads) so SQLite is not shared across processes.
 
 **Backup:** Simply copy the database file:
 ```bash
 cp ./data/inventory.db ./backup.db
 ```
 
-**Restore:** Replace the database file and restart the container:
+**Restore:** Replace the database file, then **restart the container** so the app reopens SQLite cleanly:
 ```bash
 cp ./backup.db ./data/inventory.db
-docker-compose restart
+docker compose restart
 ```
+
+If you restore via Settings → Restore in the UI, restart afterward the same way.
 
 ### Migrating from Named Volume
 

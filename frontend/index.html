@@ -255,6 +255,44 @@
         </div>
     </div>
 
+    <!-- Log Usage Modal -->
+    <div id="usage-modal" class="modal hidden">
+        <div class="modal-content modal-small">
+            <div class="modal-header">
+                <h3>Log Usage</h3>
+                <button class="close-modal">&times;</button>
+            </div>
+            <form id="usage-form">
+                <input type="hidden" id="usage-item-id">
+                <p id="usage-item-name"></p>
+                <p class="modal-hint">Decrements stock when you use or open an item.</p>
+                <div class="form-row">
+                    <label>Quantity used</label>
+                    <input type="number" id="usage-quantity" step="0.1" min="0.1" value="1" required>
+                </div>
+                <button type="submit">Log Usage</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- First-run Stock Setup Modal -->
+    <div id="stock-setup-modal" class="modal hidden">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h3>Set Your Current Stock</h3>
+            </div>
+            <p class="modal-hint">
+                Seed items start at zero. Enter what you have on hand so Need-to-Buy stays quiet
+                until something is actually low. Leave blanks as zero, or mark everything empty.
+            </p>
+            <div id="stock-setup-list" class="stock-setup-list"></div>
+            <div class="modal-actions stock-setup-actions">
+                <button type="button" id="stock-setup-empty-btn" class="btn-secondary">Mark all empty</button>
+                <button type="button" id="stock-setup-save-btn">Save quantities</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Floating Action Button (Mobile) -->
     <button id="fab-add" class="fab" aria-label="Quick add purchase">
         <span class="fab-icon">+</span>
@@ -278,7 +316,11 @@
             </div>
             <div class="settings-section">
                 <h4>Restore Data</h4>
-                <p>Upload a previously downloaded backup file. This will replace all current data.</p>
+                <p>
+                    Upload a previously downloaded backup file. This will replace all current data.
+                    After restore, restart the container so SQLite reopens the file cleanly:
+                    <code>docker compose restart</code>
+                </p>
                 <input type="file" id="restore-file-input" accept=".db" style="display: none;">
                 <button id="restore-backup-btn" type="button" class="btn-danger">Restore from Backup</button>
             </div>
