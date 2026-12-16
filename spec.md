@@ -2,12 +2,12 @@
 
 ## Overview
 
-**Project Name:** Home Inventory Manager
-**Version:** MVP / Early Stage
+**Project Name:** Family Home Dashboard
+**Version:** Phase 1 shell / Early Stage
 **Status:** Active Development
-**Primary Use:** Personal household inventory tracking
+**Primary Use:** Self-hosted LAN family dashboard (inventory module live; chores/pets/shopping next)
 
-A self-hosted web application for tracking household consumables and determining when items need to be restocked based on usage rates.
+Flask / SQLite / vanilla JS app. Inventory remains first-class; Home composition and module routes form the shell for upcoming household features.
 
 ---
 
@@ -90,35 +90,42 @@ Provide a simple, reliable way to track household consumable inventory and know 
 
 ### Project Structure
 ```
-homeinventory-backup/
+home-inventory-dashboard/
 ├── backend/
-│   ├── app.py              # Flask API (13 route groups)
-│   ├── database.py         # SQLite schema & initialization
-│   ├── config.py           # Configuration management
-│   └── tests/              # Pytest test suite
-├── frontend/
-│   ├── index.html          # Single-page application
-│   ├── js/app.js           # Application logic
-│   └── css/styles.css      # Responsive styling
-├── data/                   # Persistent data (mounted volume)
-│   └── inventory.db        # SQLite database
+│   ├── app.py                 # App shell, SPA module routes
+│   ├── blueprints/            # auth, inventory, home, modules
+│   ├── migrations/versions/   # Numbered SQLite migrations
+│   ├── database.py            # Connections + seed defaults
+│   ├── common.py              # Shared helpers
+│   ├── config.py
+│   └── tests/
+├── frontend/                  # Home + module SPA
+├── data/                      # SQLite (mounted volume)
 ├── docker-compose.yml
 ├── Dockerfile
-└── .github/workflows/      # CI/CD pipeline
+└── .github/workflows/
 ```
 
 ### Database Schema
 | Table | Purpose |
 |-------|---------|
+| schema_migrations | Applied migration versions |
 | categories | Item categories (Household, Food, Personal Care) |
 | consumable_types | Product definitions with usage rates |
 | inventory | Current stock levels per item |
 | purchases | Purchase history |
 | usage_log | Explicit usage events that decrement stock |
 | app_settings | App flags (e.g. first-run stock setup complete) |
+| members | Named household members (auth attribution later) |
+| shopping_lists / shopping_list_items | In-app list foundation (AnyList via HA later) |
+| chores / chore_completions | Chore board foundation |
+| pets / pet_care_tasks / pet_care_logs | Animal care foundation |
 
 ### API Endpoints
 - `POST /api/auth/login` - Authentication
+- `GET /api/home` - Home composition payload
+- `GET /api/modules` / `GET /api/modules/<id>` - Module registry / stubs
+- `GET /api/members` - Read-only member list
 - `GET /api/categories` - List categories
 - `GET/POST/PUT/DELETE /api/consumables` - Item management
 - `PUT /api/inventory/<id>` - Update stock levels
@@ -126,9 +133,11 @@ homeinventory-backup/
 - `GET /api/setup/status` - First-run stock setup status
 - `POST /api/setup/stock` - Bulk set quantities + complete setup
 - `GET/POST/DELETE /api/purchases` - Purchase logging
-- `GET /api/dashboard` - Dashboard data with calculations
+- `GET /api/dashboard` - Inventory Need-to-Buy data
 - `GET /api/stats` - Summary statistics
 - `GET/POST /api/backup/*` - Backup and restore (restore ⇒ restart container)
+
+SPA module paths: `/`, `/home`, `/inventory`, `/inventory/<tab>`, `/shopping`, `/chores`, `/pets`.
 
 ---
 
@@ -241,3 +250,4 @@ The following are explicitly **not** goals for this project:
 |------|---------|---------|
 | 2026-02-09 | 1.0 | Initial specification |
 | 2026-12-16 | 1.1 | Phase 0: usage logging, first-run stock setup, single worker, CI gate |
+| 2026-12-16 | 1.2 | Phase 1 shell: modular Flask blueprints, migrations, home + module routes |

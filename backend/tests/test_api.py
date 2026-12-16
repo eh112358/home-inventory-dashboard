@@ -708,5 +708,98 @@ class TestInputValidation:
         data = json.loads(response.data)
         assert 'error' in data
 
+
+# =============================================================================
+# Phase 1 shell — home, modules, migrations, SPA routes
+# =============================================================================
+
+class TestHomeAndModules:
+    def test_home_requires_auth(self, client):
+        response = client.get('/api/home')
+        assert response.status_code == 401
+
+    def test_home_composition(self, authenticated_client):
+        response = authenticated_client.get('/api/home')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert 'headline' in data
+        assert 'supporting' in data
+        assert 'callouts' in data
+        assert 'modules' in data
+        module_ids = {m['id'] for m in data['modules']}
+        assert module_ids == {'inventory', 'shopping', 'chores', 'pets'}
+        assert data['household']['member_count'] >= 1
+
+    def test_modules_list(self, authenticated_client):
+        response = authenticated_client.get('/api/modules')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['schema_version'] >= 2
+        ids = {m['id'] for m in data['modules']}
+        assert 'home' in ids and 'inventory' in ids
+
+    def test_module_stub_detail(self, authenticated_client):
+        response = authenticated_client.get('/api/modules/shopping')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['status'] == 'coming_soon'
+        assert 'AnyList' in data['summary']
+
+    def test_unknown_module(self, authenticated_client):
+        response = authenticated_client.get('/api/modules/garage')
+        assert response.status_code == 404
+
+    def test_members_seeded(self, authenticated_client):
+        response = authenticated_client.get('/api/members')
+        assert response.status_code == 200
+        members = json.loads(response.data)
+        assert len(members) >= 1
+        assert members[0]['name'] == 'Admin'
+        assert members[0]['role'] == 'adult'
+
+
+class TestMigrationsAndSpa:
+    def test_schema_tables_exist(self, authenticated_client):
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+        )
+        tables = {row['name'] for row in cursor.fetchall()}
+        conn.close()
+        expected = {
+            'schema_migrations',
+            'categories',
+            'consumable_types',
+            'inventory',
+            'purchases',
+            'usage_log',
+            'app_settings',
+            'members',
+            'shopping_lists',
+            'shopping_list_items',
+            'chores',
+            'chore_completions',
+            'pets',
+            'pet_care_tasks',
+            'pet_care_logs',
+        }
+        assert expected.issubset(tables)
+
+    def test_spa_module_routes(self, client):
+        for path in ('/', '/home', '/inventory', '/inventory/stock',
+                     '/shopping', '/chores', '/pets'):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert b'Family Home' in response.data
+
+    def test_inventory_apis_still_work(self, authenticated_client):
+        """Phase 0 surfaces remain after modular shell refactor."""
+        assert authenticated_client.get('/api/stats').status_code == 200
+        assert authenticated_client.get('/api/dashboard').status_code == 200
+        assert authenticated_client.get('/api/categories').status_code == 200
+        assert authenticated_client.get('/api/setup/status').status_code == 200
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])

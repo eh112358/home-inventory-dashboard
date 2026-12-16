@@ -28,9 +28,13 @@ async function api(endpoint, options = {}) {
 // State
 let categories = [];
 let consumables = [];
-let currentView = 'dashboard';
+let currentView = 'home';
+let inventoryTab = 'overview';
 let collapsedCategories = JSON.parse(localStorage.getItem('collapsedCategories') || '{}');
 let stockSetupComplete = true;
+
+const MODULE_VIEWS = new Set(['home', 'inventory', 'shopping', 'chores', 'pets']);
+const INVENTORY_TABS = new Set(['overview', 'stock', 'purchases', 'manage']);
 
 // Environment indicator
 async function loadEnvironment() {
@@ -42,7 +46,7 @@ async function loadEnvironment() {
         if (env && env !== 'production') {
             // Update page title
             const envLabel = env.toUpperCase();
-            document.title = `[${envLabel}] Home Inventory Manager`;
+            document.title = `[${envLabel}] Family Home`;
 
             // Update header badge
             const badge = document.getElementById('env-badge');
@@ -97,14 +101,19 @@ function setupEventListeners() {
     // Easter egg
     document.getElementById('easter-egg-trigger').addEventListener('click', triggerHeartsAnimation);
 
-    // Navigation (top)
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-        btn.addEventListener('click', () => switchView(btn.dataset.view));
+    // Module navigation (top + mobile + stub CTAs)
+    document.querySelectorAll('[data-view]').forEach(btn => {
+        if (btn.closest('.module-subnav')) return;
+        btn.addEventListener('click', () => navigateTo(btn.dataset.view));
     });
 
-    // Navigation (mobile)
-    document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
-        btn.addEventListener('click', () => switchView(btn.dataset.view));
+    // Inventory sub-tabs
+    document.querySelectorAll('[data-inventory-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            inventoryTab = btn.dataset.inventoryTab;
+            syncPath();
+            switchInventoryTab(inventoryTab);
+        });
     });
 
     // Compact header on scroll (desktop only)
@@ -115,6 +124,10 @@ function setupEventListeners() {
         } else {
             header.classList.remove('compact');
         }
+    });
+
+    window.addEventListener('popstate', () => {
+        applyRoute(parsePath());
     });
 
     // Category filters
@@ -190,7 +203,49 @@ async function showApp() {
 
     await loadCategories();
     await checkStockSetup();
-    switchView('dashboard');
+    await applyRoute(parsePath());
+}
+
+function parsePath() {
+    const raw = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
+    if (!raw) {
+        return { view: 'home', inventoryTab: 'overview' };
+    }
+    const parts = raw.split('/');
+    const view = MODULE_VIEWS.has(parts[0]) ? parts[0] : 'home';
+    let tab = 'overview';
+    if (view === 'inventory' && parts[1] && INVENTORY_TABS.has(parts[1])) {
+        tab = parts[1];
+    }
+    return { view, inventoryTab: tab };
+}
+
+function syncPath() {
+    let path = `/${currentView}`;
+    if (currentView === 'inventory' && inventoryTab && inventoryTab !== 'overview') {
+        path = `/inventory/${inventoryTab}`;
+    } else if (currentView === 'home') {
+        path = '/';
+    }
+    if (window.location.pathname !== path) {
+        history.pushState({ view: currentView, inventoryTab }, '', path);
+    }
+}
+
+function navigateTo(view, tab) {
+    if (!MODULE_VIEWS.has(view)) return;
+    currentView = view;
+    if (view === 'inventory') {
+        inventoryTab = tab && INVENTORY_TABS.has(tab) ? tab : inventoryTab || 'overview';
+    }
+    syncPath();
+    switchView(view);
+}
+
+async function applyRoute(route) {
+    currentView = route.view;
+    inventoryTab = route.inventoryTab || 'overview';
+    await switchView(currentView);
 }
 
 async function checkStockSetup() {
@@ -210,23 +265,50 @@ async function switchView(view) {
     currentView = view;
 
     document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
-    document.getElementById(`${view}-view`).classList.remove('hidden');
+    const viewEl = document.getElementById(`${view}-view`);
+    if (viewEl) viewEl.classList.remove('hidden');
 
-    // Update top nav active state
-    document.querySelectorAll('.nav-btn').forEach(btn => {
+    document.querySelectorAll('.nav-btn, .mobile-nav-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.view === view);
     });
 
-    // Update mobile nav active state
-    document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.view === view);
-    });
+    // FAB is inventory-oriented
+    const fab = document.getElementById('fab-add');
+    if (fab) {
+        fab.classList.toggle('hidden', view !== 'inventory' && view !== 'home');
+    }
 
     switch (view) {
-        case 'dashboard':
-            await loadDashboard();
+        case 'home':
+            await loadHome();
             break;
         case 'inventory':
+            await switchInventoryTab(inventoryTab || 'overview');
+            break;
+        case 'shopping':
+        case 'chores':
+        case 'pets':
+            await loadModuleStub(view);
+            break;
+    }
+}
+
+async function switchInventoryTab(tab) {
+    inventoryTab = INVENTORY_TABS.has(tab) ? tab : 'overview';
+
+    document.querySelectorAll('.inventory-tab').forEach(el => el.classList.add('hidden'));
+    const tabEl = document.getElementById(`inventory-tab-${inventoryTab}`);
+    if (tabEl) tabEl.classList.remove('hidden');
+
+    document.querySelectorAll('[data-inventory-tab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.inventoryTab === inventoryTab);
+    });
+
+    switch (inventoryTab) {
+        case 'overview':
+            await loadDashboard();
+            break;
+        case 'stock':
             await loadInventory();
             break;
         case 'purchases':
@@ -235,6 +317,60 @@ async function switchView(view) {
         case 'manage':
             await loadManageItems();
             break;
+    }
+}
+
+async function loadHome() {
+    const data = await api('/home');
+    stockSetupComplete = data.stock_setup_complete !== false;
+
+    document.getElementById('home-headline').textContent = data.headline || 'Today at home';
+    document.getElementById('home-supporting').textContent = data.supporting || '';
+
+    const callouts = document.getElementById('home-callouts');
+    callouts.innerHTML = (data.callouts || []).map(c => {
+        const soon = c.status === 'coming_soon';
+        const countText = soon && !c.count
+            ? 'Soon'
+            : String(c.count ?? 0);
+        return `
+            <button type="button" class="home-callout ${soon ? 'coming-soon' : ''}" data-module="${escapeHtml(c.module)}">
+                <span class="home-callout-label">${escapeHtml(c.label)}</span>
+                <span class="home-callout-count">${escapeHtml(countText)}</span>
+            </button>
+        `;
+    }).join('');
+
+    callouts.querySelectorAll('[data-module]').forEach(btn => {
+        btn.addEventListener('click', () => navigateTo(btn.dataset.module));
+    });
+
+    const modules = document.getElementById('home-modules');
+    modules.innerHTML = (data.modules || []).map(m => `
+        <button type="button" class="home-module-link" data-module="${escapeHtml(m.id)}">
+            ${escapeHtml(m.label)}
+            ${m.status === 'coming_soon' ? '<span class="pill-soon">Soon</span>' : ''}
+        </button>
+    `).join('');
+
+    modules.querySelectorAll('[data-module]').forEach(btn => {
+        btn.addEventListener('click', () => navigateTo(btn.dataset.module));
+    });
+
+    if (data.needs_stock_setup) {
+        // Banner lives on inventory overview; also nudge from home supporting text
+    }
+}
+
+async function loadModuleStub(moduleId) {
+    try {
+        const meta = await api(`/modules/${moduleId}`);
+        const summaryEl = document.getElementById(`${moduleId}-stub-summary`);
+        if (summaryEl && meta.summary) {
+            summaryEl.textContent = meta.summary;
+        }
+    } catch {
+        // Stub copy in HTML is fine as fallback
     }
 }
 
@@ -299,7 +435,7 @@ async function loadDashboard() {
 }
 
 function renderStockSetupBanner(needsSetup) {
-    const dashboardView = document.getElementById('dashboard-view');
+    const overview = document.getElementById('inventory-tab-overview');
     let banner = document.getElementById('stock-setup-banner');
 
     if (!needsSetup) {
@@ -307,7 +443,7 @@ function renderStockSetupBanner(needsSetup) {
         return;
     }
 
-    if (!banner) {
+    if (!banner && overview) {
         banner = document.createElement('div');
         banner.id = 'stock-setup-banner';
         banner.className = 'stock-setup-banner';
@@ -315,7 +451,7 @@ function renderStockSetupBanner(needsSetup) {
             <p>Finish setting current stock so Need-to-Buy is based on what you actually have.</p>
             <button type="button" id="stock-setup-banner-btn">Set stock now</button>
         `;
-        dashboardView.insertBefore(banner, dashboardView.firstChild);
+        overview.insertBefore(banner, overview.firstChild);
         document.getElementById('stock-setup-banner-btn').addEventListener('click', openStockSetupModal);
     }
 }
@@ -862,8 +998,7 @@ async function openFabPurchase() {
         return;
     }
 
-    // For simplicity, navigate to purchases view
-    switchView('purchases');
+    navigateTo('inventory', 'purchases');
     // Focus on the item select
     setTimeout(() => {
         document.getElementById('purchase-item').focus();
