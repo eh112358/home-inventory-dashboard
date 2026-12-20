@@ -1,7 +1,7 @@
 """Family Home Dashboard — Flask application shell.
 
-Registers modular blueprints (auth, inventory, home, modules) and serves the
-SPA. Inventory / purchase / usage APIs stay under /api/* unchanged.
+Registers modular blueprints (auth, inventory, home, modules, chores, pets)
+and serves the SPA. Inventory / purchase / usage APIs stay under /api/* unchanged.
 """
 import os
 
@@ -9,9 +9,11 @@ from flask import Flask, abort, send_from_directory
 from flask_cors import CORS
 
 from blueprints.auth import auth_bp
+from blueprints.chores import chores_bp
 from blueprints.home import home_bp
 from blueprints.inventory import inventory_bp
 from blueprints.modules import modules_bp
+from blueprints.pets import pets_bp
 from config import Config
 from database import init_db
 
@@ -43,6 +45,8 @@ def create_app():
     application.register_blueprint(inventory_bp)
     application.register_blueprint(home_bp)
     application.register_blueprint(modules_bp)
+    application.register_blueprint(chores_bp)
+    application.register_blueprint(pets_bp)
 
     @application.route('/')
     def serve_root():

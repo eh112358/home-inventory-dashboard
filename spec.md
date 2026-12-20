@@ -3,9 +3,9 @@
 ## Overview
 
 **Project Name:** Family Home Dashboard
-**Version:** Phase 1 shell / Early Stage
+**Version:** Phase 1 chores + animals / Early Stage
 **Status:** Active Development
-**Primary Use:** Self-hosted LAN family dashboard (inventory module live; chores/pets/shopping next)
+**Primary Use:** Self-hosted LAN family dashboard (inventory, chores, and animals live; shopping next)
 
 Flask / SQLite / vanilla JS app. Inventory remains first-class; Home composition and module routes form the shell for upcoming household features.
 
@@ -93,8 +93,9 @@ Provide a simple, reliable way to track household consumable inventory and know 
 home-inventory-dashboard/
 ├── backend/
 │   ├── app.py                 # App shell, SPA module routes
-│   ├── blueprints/            # auth, inventory, home, modules
+│   ├── blueprints/            # auth, inventory, home, modules, chores, pets
 │   ├── migrations/versions/   # Numbered SQLite migrations
+│   ├── cadence.py             # Recurrence / due helpers
 │   ├── database.py            # Connections + seed defaults
 │   ├── common.py              # Shared helpers
 │   ├── config.py
@@ -116,16 +117,22 @@ home-inventory-dashboard/
 | purchases | Purchase history |
 | usage_log | Explicit usage events that decrement stock |
 | app_settings | App flags (e.g. first-run stock setup complete) |
-| members | Named household members (auth attribution later) |
+| members | Named household members for assignment and who-did-it |
 | shopping_lists / shopping_list_items | In-app list foundation (AnyList via HA later) |
-| chores / chore_completions | Chore board foundation |
-| pets / pet_care_tasks / pet_care_logs | Animal care foundation |
+| chores / chore_completions | Chore board with cadence, assignee, completion log |
+| pets / pet_care_tasks / pet_care_logs | Pets, care routines, who-did-it logs |
 
 ### API Endpoints
 - `POST /api/auth/login` - Authentication
-- `GET /api/home` - Home composition payload
-- `GET /api/modules` / `GET /api/modules/<id>` - Module registry / stubs
-- `GET /api/members` - Read-only member list
+- `GET /api/home` - Home composition payload (inventory, chores due, pet care due)
+- `GET /api/modules` / `GET /api/modules/<id>` - Module registry
+- `GET/POST /api/members` - Household member list / add person
+- `GET/POST/PATCH/DELETE /api/chores` - Chore list
+- `POST /api/chores/<id>/complete` - Mark chore done (stamps actor)
+- `GET /api/chores/<id>/completions` - Chore history
+- `GET/POST/PATCH/DELETE /api/pets` - Animal list
+- `GET/POST /api/pets/<id>/tasks` - Care routines
+- `POST /api/pet-care-tasks/<id>/complete` - Log care (stamps actor)
 - `GET /api/categories` - List categories
 - `GET/POST/PUT/DELETE /api/consumables` - Item management
 - `PUT /api/inventory/<id>` - Update stock levels
@@ -251,3 +258,4 @@ The following are explicitly **not** goals for this project:
 | 2026-02-09 | 1.0 | Initial specification |
 | 2026-12-16 | 1.1 | Phase 0: usage logging, first-run stock setup, single worker, CI gate |
 | 2026-12-16 | 1.2 | Phase 1 shell: modular Flask blueprints, migrations, home + module routes |
+| 2026-12-20 | 1.3 | Phase 1: chores + animal care modules, home due glances |

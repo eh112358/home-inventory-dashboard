@@ -6,6 +6,58 @@ from flask import jsonify, session
 from database import get_db
 
 
+def default_actor_id(cursor):
+    """First active household member — used until named-member sessions exist."""
+    cursor.execute(
+        'SELECT id FROM members WHERE is_active = 1 ORDER BY id LIMIT 1'
+    )
+    row = cursor.fetchone()
+    return row['id'] if row else None
+
+
+def resolve_actor_id(cursor, data):
+    """Resolve who-did-it from the request, defaulting to the first member."""
+    actor_id = data.get('actor_id') if data else None
+    if actor_id is None or actor_id == '':
+        return default_actor_id(cursor), None
+    try:
+        actor_id = int(actor_id)
+    except (TypeError, ValueError):
+        return None, 'actor_id must be an integer'
+    cursor.execute(
+        'SELECT id FROM members WHERE id = ? AND is_active = 1',
+        (actor_id,)
+    )
+    if not cursor.fetchone():
+        return None, 'actor_id not found'
+    return actor_id, None
+
+
+def resolve_optional_member_id(cursor, value, field_name='assignee_member_id'):
+    """Parse an optional member FK. Empty / None means unassigned."""
+    if value is None or value == '':
+        return None, None
+    try:
+        member_id = int(value)
+    except (TypeError, ValueError):
+        return None, f'{field_name} must be an integer'
+    cursor.execute(
+        'SELECT id FROM members WHERE id = ? AND is_active = 1',
+        (member_id,)
+    )
+    if not cursor.fetchone():
+        return None, f'{field_name} not found'
+    return member_id, None
+
+
+def member_name(cursor, member_id):
+    if not member_id:
+        return None
+    cursor.execute('SELECT name FROM members WHERE id = ?', (member_id,))
+    row = cursor.fetchone()
+    return row['name'] if row else None
+
+
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):

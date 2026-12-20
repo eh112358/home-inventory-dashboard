@@ -1,10 +1,67 @@
-"""Home composition API — inventory summary today; chores/pets later."""
+"""Home composition API — inventory, chores, and pet-care due glances."""
 from flask import Blueprint, jsonify
 
+from cadence import is_due
 from common import login_required, resolve_stock_setup_complete
 from database import get_db
 
 home_bp = Blueprint('home', __name__)
+
+
+def _due_chores(cursor, limit=5):
+    cursor.execute('''
+        SELECT
+            c.id, c.title, c.cadence, m.name AS assignee_name,
+            (
+                SELECT completed_at FROM chore_completions
+                WHERE chore_id = c.id
+                ORDER BY completed_at DESC, id DESC
+                LIMIT 1
+            ) AS last_completed_at
+        FROM chores c
+        LEFT JOIN members m ON c.assignee_member_id = m.id
+        WHERE c.is_active = 1
+        ORDER BY c.title COLLATE NOCASE
+    ''')
+    due = []
+    for row in cursor.fetchall():
+        item = dict(row)
+        if is_due(item['cadence'], item['last_completed_at']):
+            due.append({
+                'id': item['id'],
+                'title': item['title'],
+                'cadence': item['cadence'],
+                'assignee_name': item['assignee_name'],
+            })
+    return due[:limit], len(due)
+
+
+def _due_pet_tasks(cursor, limit=5):
+    cursor.execute('''
+        SELECT
+            t.id, t.title, t.cadence, p.name AS pet_name,
+            (
+                SELECT completed_at FROM pet_care_logs
+                WHERE pet_care_task_id = t.id
+                ORDER BY completed_at DESC, id DESC
+                LIMIT 1
+            ) AS last_completed_at
+        FROM pet_care_tasks t
+        JOIN pets p ON t.pet_id = p.id
+        WHERE t.is_active = 1 AND p.is_active = 1
+        ORDER BY p.name COLLATE NOCASE, t.title COLLATE NOCASE
+    ''')
+    due = []
+    for row in cursor.fetchall():
+        item = dict(row)
+        if is_due(item['cadence'], item['last_completed_at']):
+            due.append({
+                'id': item['id'],
+                'title': item['title'],
+                'pet_name': item['pet_name'],
+                'cadence': item['cadence'],
+            })
+    return due[:limit], len(due)
 
 
 @home_bp.route('/api/home', methods=['GET'])
@@ -45,25 +102,36 @@ def get_home():
     cursor.execute('SELECT COUNT(*) as count FROM members WHERE is_active = 1')
     member_count = cursor.fetchone()['count']
 
-    cursor.execute('SELECT COUNT(*) as count FROM chores WHERE is_active = 1')
-    chore_count = cursor.fetchone()['count']
-
-    cursor.execute('SELECT COUNT(*) as count FROM pets WHERE is_active = 1')
-    pet_count = cursor.fetchone()['count']
+    chore_preview, chores_due = _due_chores(cursor)
+    pet_preview, pet_due = _due_pet_tasks(cursor)
 
     conn.close()
 
+    if not setup_complete:
+        supporting = 'Set current stock so Need-to-Buy stays quiet.'
+    else:
+        bits = []
+        if needs_purchase:
+            bits.append(
+                f'{needs_purchase} item{"s" if needs_purchase != 1 else ""} need attention'
+            )
+        if chores_due:
+            bits.append(
+                f'{chores_due} chore{"s" if chores_due != 1 else ""} due'
+            )
+        if pet_due:
+            bits.append(
+                f'{pet_due} pet care task{"s" if pet_due != 1 else ""} due'
+            )
+        supporting = (
+            '. '.join(bits) + '.'
+            if bits
+            else 'Inventory looks settled — nothing urgent to buy.'
+        )
+
     return jsonify({
         'headline': 'Today at home',
-        'supporting': (
-            'Set current stock so Need-to-Buy stays quiet.'
-            if not setup_complete
-            else (
-                f'{needs_purchase} item{"s" if needs_purchase != 1 else ""} need attention.'
-                if needs_purchase
-                else 'Inventory looks settled — nothing urgent to buy.'
-            )
-        ),
+        'supporting': supporting,
         'stock_setup_complete': setup_complete,
         'needs_stock_setup': (not setup_complete) and total_items > 0,
         'callouts': [
@@ -84,16 +152,16 @@ def get_home():
             {
                 'module': 'chores',
                 'label': 'Chores due',
-                'count': chore_count,
-                'status': 'coming_soon' if chore_count == 0 else 'ready',
-                'preview': [],
+                'count': chores_due,
+                'status': 'ready',
+                'preview': chore_preview,
             },
             {
                 'module': 'pets',
                 'label': 'Pet care',
-                'count': pet_count,
-                'status': 'coming_soon' if pet_count == 0 else 'ready',
-                'preview': [],
+                'count': pet_due,
+                'status': 'ready',
+                'preview': pet_preview,
             },
         ],
         'household': {
@@ -102,7 +170,7 @@ def get_home():
         'modules': [
             {'id': 'inventory', 'label': 'Inventory', 'status': 'ready'},
             {'id': 'shopping', 'label': 'Shopping', 'status': 'coming_soon'},
-            {'id': 'chores', 'label': 'Chores', 'status': 'coming_soon'},
-            {'id': 'pets', 'label': 'Animals', 'status': 'coming_soon'},
+            {'id': 'chores', 'label': 'Chores', 'status': 'ready'},
+            {'id': 'pets', 'label': 'Animals', 'status': 'ready'},
         ],
     })
