@@ -45,6 +45,12 @@ body {
     text-align: center;
 }
 
+@media (max-width: 768px) {
+    .login-container {
+        margin: 48px 1rem;
+    }
+}
+
 .login-container h1 {
     margin-bottom: 0.5rem;
     color: var(--primary);
@@ -55,16 +61,33 @@ body {
     margin-bottom: 1.5rem;
 }
 
-#login-form input {
+#login-form input,
+#login-form select,
+#login-setup-form input {
     width: 100%;
     padding: 0.75rem 1rem;
     border: 1px solid var(--gray-300);
     border-radius: 8px;
     font-size: 1rem;
     margin-bottom: 1rem;
+    background: white;
 }
 
-#login-form button {
+.login-label {
+    display: block;
+    text-align: left;
+    font-size: 0.85rem;
+    color: var(--gray-600);
+    margin-bottom: 0.35rem;
+}
+
+.login-hint {
+    font-size: 0.9rem;
+    margin-bottom: 1rem;
+}
+
+#login-form button,
+#login-setup-form button {
     width: 100%;
     padding: 0.75rem;
     background: var(--primary);
@@ -76,8 +99,41 @@ body {
     transition: background 0.2s;
 }
 
-#login-form button:hover {
+#login-form button:hover,
+#login-setup-form button:hover {
     background: var(--primary-dark);
+}
+
+.signed-in-as {
+    color: var(--gray-600);
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+.actor-label {
+    color: var(--gray-600);
+    font-size: 0.9rem;
+}
+
+.settings-members {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.settings-member-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+}
+
+.settings-member-row input {
+    flex: 1;
+    min-width: 140px;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--gray-300);
+    border-radius: 6px;
 }
 
 .error {
@@ -1385,6 +1441,14 @@ header.compact #logout-btn {
 
 .household-form {
     flex-wrap: wrap;
+}
+
+#household-setup-form {
+    margin-bottom: 0.75rem;
+}
+
+#household-setup-list {
+    margin: 0.25rem 0 1rem;
 }
 
 .actor-picker {

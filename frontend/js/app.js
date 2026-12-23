@@ -33,7 +33,8 @@ let inventoryTab = 'overview';
 let collapsedCategories = JSON.parse(localStorage.getItem('collapsedCategories') || '{}');
 let stockSetupComplete = true;
 let householdMembers = [];
-let selectedActorId = null;
+let currentMember = null;
+let householdSetupComplete = true;
 
 const MODULE_VIEWS = new Set(['home', 'inventory', 'shopping', 'chores', 'pets']);
 const INVENTORY_TABS = new Set(['overview', 'stock', 'purchases', 'manage']);
@@ -78,6 +79,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
         const auth = await api('/auth/check');
         if (auth.authenticated) {
+            currentMember = auth.member || null;
+            householdSetupComplete = !!auth.household_setup_complete;
             showApp();
         } else {
             showLogin();
@@ -92,6 +95,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 function setupEventListeners() {
     // Login form
     loginForm.addEventListener('submit', handleLogin);
+    const setupForm = document.getElementById('login-setup-form');
+    if (setupForm) setupForm.addEventListener('submit', handleLoginSetup);
     logoutBtn.addEventListener('click', handleLogout);
 
     // Settings modal
@@ -173,61 +178,150 @@ function setupEventListeners() {
     if (addChoreForm) addChoreForm.addEventListener('submit', handleAddChore);
     const addPetForm = document.getElementById('add-pet-form');
     if (addPetForm) addPetForm.addEventListener('submit', handleAddPet);
-    const choreActor = document.getElementById('chore-actor');
-    if (choreActor) {
-        choreActor.addEventListener('change', () => {
-            selectedActorId = choreActor.value ? Number(choreActor.value) : null;
-            syncActorSelects();
-        });
-    }
-    const petActor = document.getElementById('pet-actor');
-    if (petActor) {
-        petActor.addEventListener('change', () => {
-            selectedActorId = petActor.value ? Number(petActor.value) : null;
-            syncActorSelects();
-        });
-    }
+    const changeCredentialForm = document.getElementById('change-credential-form');
+    if (changeCredentialForm) changeCredentialForm.addEventListener('submit', handleChangeOwnCredential);
+    const householdSetupForm = document.getElementById('household-setup-form');
+    if (householdSetupForm) householdSetupForm.addEventListener('submit', handleHouseholdSetupAdd);
+    const householdSkip = document.getElementById('household-setup-skip-btn');
+    if (householdSkip) householdSkip.addEventListener('click', () => finishHouseholdSetup());
+    const householdDone = document.getElementById('household-setup-done-btn');
+    if (householdDone) householdDone.addEventListener('click', () => finishHouseholdSetup());
 }
 
 // Auth functions
+function isAdult() {
+    return currentMember && currentMember.role === 'adult';
+}
+
+function applyRoleUi() {
+    document.querySelectorAll('.adult-only').forEach(el => {
+        el.classList.toggle('hidden', !isAdult());
+    });
+    const signedIn = document.getElementById('signed-in-as');
+    if (signedIn) {
+        signedIn.textContent = currentMember ? currentMember.name : '';
+    }
+    const settingsSignedIn = document.getElementById('settings-signed-in');
+    if (settingsSignedIn && currentMember) {
+        settingsSignedIn.textContent = `Signed in as ${currentMember.name} (${currentMember.role})`;
+    }
+    const actorText = currentMember ? `Marking done as ${currentMember.name}` : '';
+    ['chore-actor-label', 'pet-actor-label'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = actorText;
+    });
+}
+
+async function loadLoginHousehold() {
+    const response = await fetch('/api/auth/household', { credentials: 'include' });
+    const data = await response.json();
+    const members = Array.isArray(data.members) ? data.members : [];
+    const select = document.getElementById('login-member');
+    const loginFormEl = document.getElementById('login-form');
+    const setupForm = document.getElementById('login-setup-form');
+    const lead = document.getElementById('login-lead');
+
+    if (data.needs_setup) {
+        if (lead) lead.textContent = 'Set the Admin login for this household';
+        if (loginFormEl) loginFormEl.classList.add('hidden');
+        if (setupForm) setupForm.classList.remove('hidden');
+        return;
+    }
+
+    if (lead) lead.textContent = 'Choose your name and enter your PIN or password';
+    if (setupForm) setupForm.classList.add('hidden');
+    if (loginFormEl) loginFormEl.classList.remove('hidden');
+    if (select) {
+        select.innerHTML = members.map(m => {
+            const disabled = m.has_credential ? '' : ' disabled';
+            const suffix = m.has_credential ? '' : ' (no login yet)';
+            return `<option value="${m.id}"${disabled}>${escapeHtml(m.name)}${suffix}</option>`;
+        }).join('');
+        const firstReady = members.find(m => m.has_credential);
+        if (firstReady) select.value = String(firstReady.id);
+    }
+}
+
+async function handleLoginSetup(e) {
+    e.preventDefault();
+    const setupError = document.getElementById('login-setup-error');
+    const credential = document.getElementById('setup-credential-input').value;
+    try {
+        const response = await fetch('/api/auth/setup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ credential }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+            setupError.textContent = result.error || 'Could not save login';
+            return;
+        }
+        currentMember = result.member;
+        householdSetupComplete = false;
+        showApp();
+    } catch {
+        setupError.textContent = 'Could not save login';
+    }
+}
+
 async function handleLogin(e) {
     e.preventDefault();
     const password = document.getElementById('password-input').value;
+    const memberId = document.getElementById('login-member').value;
 
     try {
         const result = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ password })
+            body: JSON.stringify({ member_id: Number(memberId), credential: password })
         });
 
         if (result.success) {
+            currentMember = result.member;
             showApp();
         }
     } catch (err) {
-        loginError.textContent = 'Invalid password';
+        loginError.textContent = 'Invalid name or PIN/password';
     }
 }
 
 async function handleLogout() {
     await api('/auth/logout', { method: 'POST' });
+    currentMember = null;
     showLogin();
 }
 
 function showLogin() {
     loginScreen.classList.remove('hidden');
     appScreen.classList.add('hidden');
+    const fab = document.getElementById('fab-add');
+    if (fab) fab.classList.add('hidden');
     document.getElementById('password-input').value = '';
+    const setupInput = document.getElementById('setup-credential-input');
+    if (setupInput) setupInput.value = '';
     loginError.textContent = '';
+    const setupError = document.getElementById('login-setup-error');
+    if (setupError) setupError.textContent = '';
+    loadLoginHousehold();
 }
 
 async function showApp() {
     loginScreen.classList.add('hidden');
     appScreen.classList.remove('hidden');
 
+    const auth = await api('/auth/check');
+    if (auth.authenticated) {
+        currentMember = auth.member;
+        householdSetupComplete = !!auth.household_setup_complete;
+    }
+    applyRoleUi();
+
     await loadCategories();
     await loadMembers();
     await checkStockSetup();
     await applyRoute(parsePath());
+    maybeShowHouseholdSetup();
 }
 
 function parsePath() {
@@ -276,7 +370,7 @@ async function checkStockSetup() {
     try {
         const status = await api('/setup/status');
         stockSetupComplete = !!status.stock_setup_complete;
-        if (status.needs_stock_setup) {
+        if (status.needs_stock_setup && !shouldShowHouseholdSetup()) {
             await openStockSetupModal();
         }
     } catch {
@@ -408,26 +502,18 @@ function memberOptionsHtml(includeAnyone) {
 }
 
 function syncActorSelects() {
-    ['chore-actor', 'pet-actor'].forEach(id => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.innerHTML = memberOptionsHtml(false);
-        if (selectedActorId) el.value = String(selectedActorId);
-    });
     const assignee = document.getElementById('new-chore-assignee');
     if (assignee) {
         const current = assignee.value;
         assignee.innerHTML = memberOptionsHtml(true);
         assignee.value = current;
     }
+    applyRoleUi();
 }
 
 async function loadMembers() {
     householdMembers = await api('/members');
     if (!Array.isArray(householdMembers)) householdMembers = [];
-    if (!selectedActorId && householdMembers.length) {
-        selectedActorId = householdMembers[0].id;
-    }
     syncActorSelects();
     const chips = document.getElementById('household-members');
     if (chips) {
@@ -435,27 +521,129 @@ async function loadMembers() {
             <span class="member-chip">${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
         `).join('');
     }
+    renderSettingsMembers();
+    renderHouseholdSetupList();
+}
+
+function renderSettingsMembers() {
+    const wrap = document.getElementById('settings-members');
+    if (!wrap) return;
+    if (!isAdult()) {
+        wrap.innerHTML = '';
+        return;
+    }
+    wrap.innerHTML = householdMembers.map(m => `
+        <div class="settings-member-row" data-member-id="${m.id}">
+            <span>${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
+            <input type="password" class="member-credential-input" placeholder="New PIN or password">
+            <button type="button" class="btn-secondary set-member-credential">Set login</button>
+        </div>
+    `).join('');
+    wrap.querySelectorAll('.set-member-credential').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const row = btn.closest('.settings-member-row');
+            updateMemberCredential(row.dataset.memberId, row.querySelector('.member-credential-input').value);
+        });
+    });
+}
+
+function renderHouseholdSetupList() {
+    const list = document.getElementById('household-setup-list');
+    if (!list) return;
+    list.innerHTML = householdMembers.map(m => `
+        <span class="member-chip">${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
+    `).join('');
+}
+
+async function createHouseholdMember(name, role, credential) {
+    const result = await api('/members', {
+        method: 'POST',
+        body: JSON.stringify({ name, role, credential }),
+    });
+    if (result.error) {
+        throw new Error(result.error);
+    }
+    householdSetupComplete = true;
+    await loadMembers();
+    return result;
 }
 
 async function handleAddMember(e) {
     e.preventDefault();
     try {
-        const result = await api('/members', {
-            method: 'POST',
-            body: JSON.stringify({
-                name: document.getElementById('new-member-name').value,
-                role: document.getElementById('new-member-role').value,
-            }),
-        });
-        if (result.error) {
-            alert(result.error);
-            return;
-        }
+        await createHouseholdMember(
+            document.getElementById('new-member-name').value,
+            document.getElementById('new-member-role').value,
+            document.getElementById('new-member-credential').value,
+        );
         e.target.reset();
-        await loadMembers();
     } catch (err) {
         alert(err.message);
     }
+}
+
+async function handleHouseholdSetupAdd(e) {
+    e.preventDefault();
+    try {
+        await createHouseholdMember(
+            document.getElementById('setup-member-name').value,
+            document.getElementById('setup-member-role').value,
+            document.getElementById('setup-member-credential').value,
+        );
+        e.target.reset();
+        document.getElementById('setup-member-role').value = 'kid';
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function finishHouseholdSetup() {
+    try {
+        await api('/household/setup', { method: 'POST', body: JSON.stringify({}) });
+        householdSetupComplete = true;
+    } catch (err) {
+        alert(err.message);
+        return;
+    }
+    document.getElementById('household-setup-modal').classList.add('hidden');
+    if (!stockSetupComplete) {
+        await openStockSetupModal();
+    }
+}
+
+function shouldShowHouseholdSetup() {
+    return isAdult() && !householdSetupComplete;
+}
+
+function maybeShowHouseholdSetup() {
+    if (!shouldShowHouseholdSetup()) return;
+    document.getElementById('household-setup-modal').classList.remove('hidden');
+}
+
+async function handleChangeOwnCredential(e) {
+    e.preventDefault();
+    if (!currentMember) return;
+    try {
+        await updateMemberCredential(
+            currentMember.id,
+            document.getElementById('own-credential').value,
+        );
+        e.target.reset();
+        alert('Login updated');
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function updateMemberCredential(memberId, credential) {
+    const result = await api(`/members/${memberId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ credential }),
+    });
+    if (result.error) {
+        throw new Error(result.error);
+    }
+    await loadMembers();
 }
 
 function renderTaskRow(item, kind) {
@@ -543,7 +731,7 @@ async function completeChore(id) {
     try {
         const result = await api(`/chores/${id}/complete`, {
             method: 'POST',
-            body: JSON.stringify({ actor_id: selectedActorId }),
+            body: JSON.stringify({}),
         });
         if (result.error) {
             alert(result.error);
@@ -666,7 +854,7 @@ async function completePetTask(id) {
     try {
         const result = await api(`/pet-care-tasks/${id}/complete`, {
             method: 'POST',
-            body: JSON.stringify({ actor_id: selectedActorId }),
+            body: JSON.stringify({}),
         });
         if (result.error) {
             alert(result.error);
@@ -1254,6 +1442,8 @@ async function deletePurchase(id) {
 
 // Settings modal functions
 function openSettingsModal() {
+    applyRoleUi();
+    renderSettingsMembers();
     document.getElementById('settings-modal').classList.remove('hidden');
 }
 

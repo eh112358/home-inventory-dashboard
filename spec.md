@@ -3,9 +3,9 @@
 ## Overview
 
 **Project Name:** Family Home Dashboard
-**Version:** Phase 1 chores + animals / Early Stage
+**Version:** Phase 1 named household logins / Early Stage
 **Status:** Active Development
-**Primary Use:** Self-hosted LAN family dashboard (inventory, chores, and animals live; shopping next)
+**Primary Use:** Self-hosted LAN family dashboard (inventory, chores, animals, named logins; shopping next)
 
 Flask / SQLite / vanilla JS app. Inventory remains first-class; Home composition and module routes form the shell for upcoming household features.
 
@@ -66,8 +66,11 @@ Provide a simple, reliable way to track household consumable inventory and know 
 - Upload and restore from backup files
 
 ### Authentication
-- Simple password-based authentication
-- Session-based with httpOnly cookies
+- Named household members sign in with a PIN or password
+- Sessions bound to a member; chores and pet care stamp the signed-in person
+- Session cookies are httpOnly
+- Legacy `APP_PASSWORD` bootstraps Admin on upgrade if Admin has no credential yet
+- Kids and guests cannot manage household logins or backup/restore
 
 ### Mobile Support
 - Responsive design
@@ -117,22 +120,27 @@ home-inventory-dashboard/
 | purchases | Purchase history |
 | usage_log | Explicit usage events that decrement stock |
 | app_settings | App flags (e.g. first-run stock setup complete) |
-| members | Named household members for assignment and who-did-it |
+| members | Named household members with role and PIN/password hashes |
 | shopping_lists / shopping_list_items | In-app list foundation (AnyList via HA later) |
 | chores / chore_completions | Chore board with cadence, assignee, completion log |
 | pets / pet_care_tasks / pet_care_logs | Pets, care routines, who-did-it logs |
 
 ### API Endpoints
-- `POST /api/auth/login` - Authentication
+- `GET /api/auth/household` - Public name picker for LAN sign-in
+- `POST /api/auth/setup` - First-run Admin credential when nobody can sign in yet
+- `POST /api/auth/login` - Named member + PIN/password
+- `GET /api/auth/check` - Session + signed-in member
 - `GET /api/home` - Home composition payload (inventory, chores due, pet care due)
 - `GET /api/modules` / `GET /api/modules/<id>` - Module registry
-- `GET/POST /api/members` - Household member list / add person
+- `GET/POST /api/members` - Household member list / add person with login
+- `PATCH /api/members/<id>` - Update name, role, credential, or active flag
+- `POST /api/household/setup` - Finish first-run household wizard
 - `GET/POST/PATCH/DELETE /api/chores` - Chore list
-- `POST /api/chores/<id>/complete` - Mark chore done (stamps actor)
+- `POST /api/chores/<id>/complete` - Mark chore done (stamps signed-in member)
 - `GET /api/chores/<id>/completions` - Chore history
 - `GET/POST/PATCH/DELETE /api/pets` - Animal list
 - `GET/POST /api/pets/<id>/tasks` - Care routines
-- `POST /api/pet-care-tasks/<id>/complete` - Log care (stamps actor)
+- `POST /api/pet-care-tasks/<id>/complete` - Log care (stamps signed-in member)
 - `GET /api/categories` - List categories
 - `GET/POST/PUT/DELETE /api/consumables` - Item management
 - `PUT /api/inventory/<id>` - Update stock levels
@@ -158,7 +166,7 @@ SPA module paths: `/`, `/home`, `/inventory`, `/inventory/<tab>`, `/shopping`, `
 | Variable | Description |
 |----------|-------------|
 | SECRET_KEY | Flask session secret (required) |
-| APP_PASSWORD | Login password (required) |
+| APP_PASSWORD | Optional bootstrap password hashed onto Admin if they have no login yet |
 | ENVIRONMENT | Environment name for UI badge |
 
 ### Port
@@ -222,7 +230,7 @@ The following are explicitly **not** goals for this project:
 
 ## Security Considerations
 
-- Password-based authentication with secure session cookies
+- Named-member PIN/password authentication with hashed credentials and session cookies
 - Input validation on all endpoints
 - XSS prevention via HTML escaping
 - SQL injection prevention via parameterized queries
@@ -245,7 +253,7 @@ The following are explicitly **not** goals for this project:
 |------------|---------|
 | Hosting | Self-hosted Docker on personal infrastructure |
 | Database | SQLite (single-file, no external database server) |
-| Users | Single user, single household |
+| Users | Named members of one household, one deploy |
 | Budget | Personal project, no recurring costs |
 | Availability | Home network only (not publicly accessible) |
 
@@ -259,3 +267,4 @@ The following are explicitly **not** goals for this project:
 | 2026-12-16 | 1.1 | Phase 0: usage logging, first-run stock setup, single worker, CI gate |
 | 2026-12-16 | 1.2 | Phase 1 shell: modular Flask blueprints, migrations, home + module routes |
 | 2026-12-20 | 1.3 | Phase 1: chores + animal care modules, home due glances |
+| 2026-12-23 | 1.4 | Named household logins; chores/pets attribution from the signed-in member |

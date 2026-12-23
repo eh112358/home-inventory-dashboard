@@ -1,7 +1,16 @@
-"""Module registry plus household member list."""
-from flask import Blueprint, jsonify, request
+"""Module registry plus household member management."""
+import sqlite3
 
-from common import login_required, validate_string
+from flask import Blueprint, jsonify, request, session
+
+from common import (
+    adult_required,
+    login_required,
+    serialize_member,
+    set_household_setup_complete,
+    validate_string,
+)
+from credentials import apply_credential
 from database import get_db
 from migrations import get_schema_version
 
@@ -30,6 +39,36 @@ MODULE_META = {
         'summary': 'Pet care routines (feed, walk, meds) with who-did-it logs.',
     },
 }
+
+MEMBER_SELECT = '''
+    SELECT id, name, role, is_active, created_at, password_hash, pin_hash
+    FROM members
+'''
+
+
+def _parse_role(value, default='adult'):
+    role = value if value is not None else default
+    if not isinstance(role, str) or role.strip().lower() not in ('adult', 'kid', 'guest'):
+        return None, 'role must be one of: adult, kid, guest'
+    return role.strip().lower(), None
+
+
+def _credential_from_payload(data):
+    if not data:
+        return None
+    return data.get('credential') or data.get('password') or data.get('pin')
+
+
+def _member_by_id(cursor, member_id):
+    cursor.execute(MEMBER_SELECT + ' WHERE id = ?', (member_id,))
+    return cursor.fetchone()
+
+
+def _active_adult_count(cursor):
+    cursor.execute(
+        "SELECT COUNT(*) AS c FROM members WHERE is_active = 1 AND role = 'adult'"
+    )
+    return cursor.fetchone()['c']
 
 
 @modules_bp.route('/api/modules', methods=['GET'])
@@ -66,46 +105,139 @@ def get_module(module_id):
 @modules_bp.route('/api/members', methods=['GET'])
 @login_required
 def list_members():
-    """Read-only member list — auth still uses shared APP_PASSWORD."""
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute('''
-        SELECT id, name, role, is_active, created_at
-        FROM members
+    cursor.execute(MEMBER_SELECT + '''
         WHERE is_active = 1
         ORDER BY id
     ''')
-    members = [dict(row) for row in cursor.fetchall()]
+    members = [serialize_member(row) for row in cursor.fetchall()]
     conn.close()
     return jsonify(members)
 
 
 @modules_bp.route('/api/members', methods=['POST'])
-@login_required
+@adult_required
 def create_member():
-    """Add a named household member for chore / pet-care attribution."""
+    """Add a named household member who can sign in with a PIN or password."""
     data = request.get_json() or {}
     name, err = validate_string(data.get('name'), 'name', max_length=80)
     if err:
         return jsonify({'error': err}), 400
 
-    role = (data.get('role') or 'adult')
-    if not isinstance(role, str) or role.strip().lower() not in ('adult', 'kid', 'guest'):
-        return jsonify({'error': "role must be one of: adult, kid, guest"}), 400
-    role = role.strip().lower()
+    role, err = _parse_role(data.get('role'))
+    if err:
+        return jsonify({'error': err}), 400
+
+    credential = _credential_from_payload(data)
+    if not credential:
+        return jsonify({'error': 'PIN or password is required so this person can sign in'}), 400
 
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute(
-        'INSERT INTO members (name, role) VALUES (?, ?)',
-        (name, role)
-    )
+    try:
+        cursor.execute(
+            'INSERT INTO members (name, role) VALUES (?, ?)',
+            (name, role)
+        )
+    except sqlite3.IntegrityError:
+        conn.close()
+        return jsonify({'error': 'A household member with that name already exists'}), 400
+
     member_id = cursor.lastrowid
+    cred_err = apply_credential(cursor, member_id, credential)
+    if cred_err:
+        conn.rollback()
+        conn.close()
+        return jsonify({'error': cred_err}), 400
+
+    set_household_setup_complete(cursor, True)
     conn.commit()
-    cursor.execute(
-        'SELECT id, name, role, is_active, created_at FROM members WHERE id = ?',
-        (member_id,)
-    )
-    member = dict(cursor.fetchone())
+    member = serialize_member(_member_by_id(cursor, member_id))
     conn.close()
     return jsonify(member), 201
+
+
+@modules_bp.route('/api/members/<int:member_id>', methods=['PATCH'])
+@login_required
+def update_member(member_id):
+    data = request.get_json() or {}
+    actor_id = session.get('member_id')
+    actor_role = session.get('member_role')
+    is_adult = actor_role == 'adult'
+    is_self = actor_id == member_id
+
+    if not is_adult and not is_self:
+        return jsonify({'error': 'Adults only'}), 403
+    if not is_adult and any(k in data for k in ('name', 'role', 'is_active')):
+        return jsonify({'error': 'Adults only'}), 403
+
+    conn = get_db()
+    cursor = conn.cursor()
+    row = _member_by_id(cursor, member_id)
+    if not row:
+        conn.close()
+        return jsonify({'error': 'Member not found'}), 404
+
+    if 'name' in data:
+        name, err = validate_string(data.get('name'), 'name', max_length=80)
+        if err:
+            conn.close()
+            return jsonify({'error': err}), 400
+        try:
+            cursor.execute('UPDATE members SET name = ? WHERE id = ?', (name, member_id))
+        except sqlite3.IntegrityError:
+            conn.close()
+            return jsonify({'error': 'A household member with that name already exists'}), 400
+
+    if 'role' in data:
+        role, err = _parse_role(data.get('role'), default=None)
+        if err:
+            conn.close()
+            return jsonify({'error': err}), 400
+        if row['role'] == 'adult' and role != 'adult' and _active_adult_count(cursor) <= 1:
+            conn.close()
+            return jsonify({'error': 'Keep at least one adult in the household'}), 400
+        cursor.execute('UPDATE members SET role = ? WHERE id = ?', (role, member_id))
+
+    if 'is_active' in data:
+        active = 1 if data.get('is_active') else 0
+        if not active:
+            if member_id == session.get('member_id'):
+                conn.close()
+                return jsonify({'error': 'You cannot deactivate your own login'}), 400
+            if row['role'] == 'adult' and row['is_active'] and _active_adult_count(cursor) <= 1:
+                conn.close()
+                return jsonify({'error': 'Keep at least one adult in the household'}), 400
+        cursor.execute(
+            'UPDATE members SET is_active = ? WHERE id = ?',
+            (active, member_id),
+        )
+
+    credential = _credential_from_payload(data)
+    if credential:
+        cred_err = apply_credential(cursor, member_id, credential)
+        if cred_err:
+            conn.close()
+            return jsonify({'error': cred_err}), 400
+
+    if not any(k in data for k in ('name', 'role', 'is_active', 'credential', 'password', 'pin')):
+        conn.close()
+        return jsonify({'error': 'No fields to update'}), 400
+
+    conn.commit()
+    member = serialize_member(_member_by_id(cursor, member_id))
+    conn.close()
+    return jsonify(member)
+
+
+@modules_bp.route('/api/household/setup', methods=['POST'])
+@adult_required
+def complete_household_setup():
+    """Mark the first-upgrade household wizard done (added people or skipped)."""
+    conn = get_db()
+    cursor = conn.cursor()
+    set_household_setup_complete(cursor, True)
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True, 'household_setup_complete': True})
