@@ -1,5 +1,6 @@
 # IMPORTANT: Create a .env file with SECRET_KEY before running
 # APP_PASSWORD is optional bootstrap for the Admin login on first start
+# HA_URL / HA_TOKEN / HA_TODO_ENTITY are optional (Need-to-Buy → AnyList via HA)
 # See .env.example for details
 
 services:
@@ -13,6 +14,9 @@ services:
       - APP_PASSWORD=${APP_PASSWORD}
       - DATABASE_PATH=/app/data/inventory.db
       - APP_ENVIRONMENT=${APP_ENVIRONMENT:-production}
+      - HA_URL=${HA_URL:-}
+      - HA_TOKEN=${HA_TOKEN:-}
+      - HA_TODO_ENTITY=${HA_TODO_ENTITY:-}
     volumes:
       - ./data:/app/data
     restart: unless-stopped

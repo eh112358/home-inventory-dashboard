@@ -3,9 +3,9 @@
 ## Overview
 
 **Project Name:** Family Home Dashboard
-**Version:** Phase 1 named household logins / Early Stage
+**Version:** Phase 1 shopping bridge / Early Stage
 **Status:** Active Development
-**Primary Use:** Self-hosted LAN family dashboard (inventory, chores, animals, named logins; shopping next)
+**Primary Use:** Self-hosted LAN family dashboard (inventory, shopping via HA, chores, animals, named logins)
 
 Flask / SQLite / vanilla JS app. Inventory remains first-class; Home composition and module routes form the shell for upcoming household features.
 
@@ -96,7 +96,8 @@ Provide a simple, reliable way to track household consumable inventory and know 
 home-inventory-dashboard/
 ├── backend/
 │   ├── app.py                 # App shell, SPA module routes
-│   ├── blueprints/            # auth, inventory, home, modules, chores, pets
+│   ├── blueprints/            # auth, inventory, home, modules, chores, pets, shopping
+│   ├── ha_client.py           # HA todo REST client (no AnyList cloud client)
 │   ├── migrations/versions/   # Numbered SQLite migrations
 │   ├── cadence.py             # Recurrence / due helpers
 │   ├── database.py            # Connections + seed defaults
@@ -121,7 +122,7 @@ home-inventory-dashboard/
 | usage_log | Explicit usage events that decrement stock |
 | app_settings | App flags (e.g. first-run stock setup complete) |
 | members | Named household members with role and PIN/password hashes |
-| shopping_lists / shopping_list_items | In-app list foundation (AnyList via HA later) |
+| shopping_lists / shopping_list_items | Unused foundation tables; live shopping reads Need-to-Buy from inventory |
 | chores / chore_completions | Chore board with cadence, assignee, completion log |
 | pets / pet_care_tasks / pet_care_logs | Pets, care routines, who-did-it logs |
 
@@ -149,6 +150,8 @@ home-inventory-dashboard/
 - `POST /api/setup/stock` - Bulk set quantities + complete setup
 - `GET/POST/DELETE /api/purchases` - Purchase logging
 - `GET /api/dashboard` - Inventory Need-to-Buy data
+- `GET /api/shopping` - Shopping module: Need-to-Buy + HA bridge status (no token)
+- `POST /api/shopping/push` - One-way push of Need-to-Buy names to HA `todo.add_item`
 - `GET /api/stats` - Summary statistics
 - `GET/POST /api/backup/*` - Backup and restore (restore ⇒ restart container)
 

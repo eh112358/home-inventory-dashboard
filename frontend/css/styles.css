@@ -1411,6 +1411,71 @@ header.compact #logout-btn {
     margin-top: 0.5rem;
 }
 
+.ha-status {
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    margin-bottom: 0.85rem;
+    font-size: 0.95rem;
+}
+
+.ha-status.ha-ready {
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+}
+
+.ha-status.ha-missing {
+    background: #fffbeb;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+}
+
+.shopping-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.shopping-actions button {
+    padding: 0.75rem 1.25rem;
+    background: var(--primary);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.95rem;
+    min-height: 2.75rem;
+}
+
+.shopping-actions button:hover:not(:disabled) {
+    background: var(--primary-dark);
+}
+
+.shopping-actions .btn-secondary {
+    background: var(--gray-200);
+    color: var(--gray-700);
+}
+
+.shopping-actions .btn-secondary:hover:not(:disabled) {
+    background: var(--gray-300);
+}
+
+.shopping-push-result {
+    margin-top: 0.75rem;
+    color: var(--gray-700);
+}
+
+.shopping-push-result.error {
+    color: var(--danger);
+}
+
+#shopping-push-btn:disabled {
+    background: var(--gray-300);
+    color: var(--gray-600);
+    cursor: not-allowed;
+}
+
 .module-hint,
 .empty-note {
     color: var(--gray-500);

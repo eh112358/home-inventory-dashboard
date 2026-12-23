@@ -209,17 +209,34 @@
             </div>
         </main>
 
-        <!-- Module stubs -->
+        <!-- Shopping: Need-to-Buy → Home Assistant → AnyList -->
         <main id="shopping-view" class="view hidden">
-            <section class="module-stub">
-                <h2>Shopping</h2>
-                <p id="shopping-stub-summary">
-                    Need-to-Buy will push one-way to AnyList via Home Assistant.
-                    Voice and aisle UX stay in AnyList.
+            <div class="section">
+                <div class="section-header">
+                    <h2>Shopping</h2>
+                </div>
+                <p class="module-hint" id="shopping-voice-note">
+                    Store-run shopping and voice stay in AnyList (Alexa or Siri).
+                    This page pushes Need-to-Buy names one way through Home Assistant.
                 </p>
-                <p class="module-stub-note">Coming soon — schema foundations are in place.</p>
-                <button type="button" class="btn-secondary" data-view="inventory">Open inventory Need-to-Buy</button>
-            </section>
+                <p id="shopping-ha-status" class="ha-status"></p>
+                <div class="shopping-actions">
+                    <button type="button" id="shopping-push-btn">Push Need-to-Buy to AnyList</button>
+                    <button type="button" class="btn-secondary" data-view="inventory">Open inventory Need-to-Buy</button>
+                </div>
+                <p id="shopping-push-result" class="shopping-push-result hidden"></p>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <h2>Need to buy</h2>
+                </div>
+                <p id="shopping-setup-note" class="empty-note hidden">
+                    Finish stock setup in Inventory so Need-to-Buy stays quiet until something is actually low.
+                </p>
+                <div id="shopping-need-list" class="task-list"></div>
+                <p id="shopping-need-empty" class="empty-note hidden">Nothing to buy right now.</p>
+            </div>
         </main>
 
         <main id="chores-view" class="view hidden">
