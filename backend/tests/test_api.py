@@ -826,6 +826,7 @@ class TestMigrationsAndSpa:
             'purchases',
             'usage_log',
             'app_settings',
+            'weather_cache',
             'members',
             'shopping_lists',
             'shopping_list_items',
@@ -1453,6 +1454,199 @@ class TestHomeCompositionUx:
         assert glance['todo_entity'] == 'todo.groceries'
         dumped = json.dumps(home)
         assert 'secret-ha-token' not in dumped
+
+
+SAMPLE_FORECAST = {
+    'current': {'temperature_2m': 61.8, 'weather_code': 3},
+    'daily': {
+        'temperature_2m_max': [64.5],
+        'temperature_2m_min': [42.4],
+        'weather_code': [3],
+    },
+}
+
+
+class TestWeatherAmbient:
+    def test_weather_requires_auth(self, client):
+        assert client.get('/api/weather').status_code == 401
+        assert client.get('/api/settings/weather').status_code == 401
+
+    def test_default_location_is_south_of_lebanon(self, authenticated_client):
+        data = json.loads(authenticated_client.get('/api/settings/weather').data)
+        assert data['label'] == 'South of Lebanon, TN'
+        assert abs(data['latitude'] - 36.16) < 0.001
+        assert abs(data['longitude'] + 86.29) < 0.001
+        assert data['timezone'] == 'America/Chicago'
+
+    def test_home_includes_weather_without_blocking(self, authenticated_client):
+        home = json.loads(authenticated_client.get('/api/home').data)
+        assert home['headline'] == 'Today'
+        weather = home['weather']
+        assert weather['available'] is False
+        assert weather['line'] == 'Weather unavailable'
+        assert weather['location'] == 'South of Lebanon, TN'
+        assert 'api_key' not in json.dumps(home).lower()
+
+    def test_forecast_fetch_summarizes_open_meteo(self, authenticated_client, monkeypatch):
+        monkeypatch.setattr('weather_client._network_allowed', lambda: True)
+
+        class FakeResponse:
+            def read(self):
+                return json.dumps(SAMPLE_FORECAST).encode('utf-8')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        captured = {}
+
+        def fake_urlopen(request, timeout=0):
+            captured['url'] = request.full_url
+            captured['timeout'] = timeout
+            captured['headers'] = dict(request.header_items())
+            return FakeResponse()
+
+        monkeypatch.setattr('weather_client.urllib.request.urlopen', fake_urlopen)
+        weather = json.loads(authenticated_client.get('/api/weather').data)
+        assert weather['available'] is True
+        assert weather['temperature_f'] == 62
+        assert weather['high_f'] == 64
+        assert weather['low_f'] == 42
+        assert weather['condition'] == 'Overcast'
+        assert weather['line'] == '62° · Overcast · High 64° / Low 42°'
+        assert 'api.open-meteo.com' in captured['url']
+        assert 'latitude=36.1600' in captured['url']
+        assert 'longitude=-86.2900' in captured['url']
+        assert 'temperature_unit=fahrenheit' in captured['url']
+        assert 'apikey' not in captured['url'].lower()
+        header_blob = json.dumps(captured['headers']).lower()
+        assert 'authorization' not in header_blob
+
+        home = json.loads(authenticated_client.get('/api/home').data)
+        assert home['weather']['available'] is True
+        assert home['weather']['temperature_f'] == 62
+
+    def test_cache_avoids_repeat_fetch(self, authenticated_client, monkeypatch):
+        monkeypatch.setattr('weather_client._network_allowed', lambda: True)
+        calls = {'n': 0}
+
+        class FakeResponse:
+            def read(self):
+                return json.dumps(SAMPLE_FORECAST).encode('utf-8')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=0):
+            calls['n'] += 1
+            return FakeResponse()
+
+        monkeypatch.setattr('weather_client.urllib.request.urlopen', fake_urlopen)
+        first = json.loads(authenticated_client.get('/api/weather').data)
+        second = json.loads(authenticated_client.get('/api/weather').data)
+        assert first['available'] is True
+        assert second['temperature_f'] == first['temperature_f']
+        assert calls['n'] == 1
+
+    def test_fetch_failure_is_soft(self, authenticated_client, monkeypatch):
+        monkeypatch.setattr('weather_client._network_allowed', lambda: True)
+
+        def boom(request, timeout=0):
+            raise TimeoutError('slow')
+
+        monkeypatch.setattr('weather_client.urllib.request.urlopen', boom)
+        home = authenticated_client.get('/api/home')
+        assert home.status_code == 200
+        data = json.loads(home.data)
+        assert data['headline'] == 'Today'
+        assert data['weather']['available'] is False
+        assert data['weather']['line'] == 'Weather unavailable'
+
+    def test_stale_cache_used_when_fetch_fails(self, authenticated_client, monkeypatch):
+        monkeypatch.setattr('weather_client._network_allowed', lambda: True)
+
+        class FakeResponse:
+            def read(self):
+                return json.dumps(SAMPLE_FORECAST).encode('utf-8')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        monkeypatch.setattr(
+            'weather_client.urllib.request.urlopen',
+            lambda request, timeout=0: FakeResponse(),
+        )
+        fresh = json.loads(authenticated_client.get('/api/weather').data)
+        assert fresh['available'] is True
+
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE weather_cache SET fetched_at = datetime('now', '-2 hours')"
+        )
+        conn.commit()
+        conn.close()
+
+        def boom(request, timeout=0):
+            raise TimeoutError('slow')
+
+        monkeypatch.setattr('weather_client.urllib.request.urlopen', boom)
+        stale = json.loads(authenticated_client.get('/api/weather').data)
+        assert stale['available'] is True
+        assert stale['stale'] is True
+        assert stale['temperature_f'] == 62
+        assert 'last known' in stale['line']
+
+    def test_adult_can_update_location(self, authenticated_client):
+        response = authenticated_client.put(
+            '/api/settings/weather',
+            data=json.dumps({
+                'label': 'Lebanon town square',
+                'latitude': 36.20811,
+                'longitude': -86.2911,
+            }),
+            content_type='application/json',
+        )
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['label'] == 'Lebanon town square'
+        saved = json.loads(authenticated_client.get('/api/settings/weather').data)
+        assert saved['label'] == 'Lebanon town square'
+        assert abs(saved['latitude'] - 36.20811) < 0.0001
+
+    def test_invalid_location_rejected(self, authenticated_client):
+        response = authenticated_client.put(
+            '/api/settings/weather',
+            data=json.dumps({'latitude': 120, 'longitude': -86.29}),
+            content_type='application/json',
+        )
+        assert response.status_code == 400
+
+    def test_kid_cannot_update_location(self, authenticated_client, client):
+        created = authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Sam', 'role': 'kid', 'credential': '2468'}),
+            content_type='application/json',
+        )
+        assert created.status_code == 201
+        kid_id = json.loads(created.data)['id']
+        login_as(client, member_id=kid_id, credential='2468')
+        denied = client.put(
+            '/api/settings/weather',
+            data=json.dumps({'latitude': 36.2, 'longitude': -86.3}),
+            content_type='application/json',
+        )
+        assert denied.status_code == 403
+        readable = client.get('/api/settings/weather')
+        assert readable.status_code == 200
 
 
 if __name__ == '__main__':

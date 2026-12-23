@@ -7,6 +7,7 @@ from cadence import is_due
 from common import current_member, login_required, resolve_stock_setup_complete
 from database import get_db
 from ha_client import ha_config_status
+from weather_client import unavailable_weather, weather_glance
 
 home_bp = Blueprint('home', __name__)
 
@@ -269,6 +270,10 @@ def get_home():
     supporting = _supporting_line(
         setup_complete, pet_due, chores_due, needs_purchase
     )
+    try:
+        weather = weather_glance()
+    except Exception:
+        weather = unavailable_weather()
 
     return jsonify({
         'headline': 'Today',
@@ -284,6 +289,7 @@ def get_home():
             'pets': pet_due,
         },
         'shopping_glance': shopping_glance,
+        'weather': weather,
         'callouts': [
             {
                 'module': 'inventory',

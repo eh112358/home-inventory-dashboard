@@ -3,7 +3,7 @@
 ## Overview
 
 **Project Name:** Family Home Dashboard
-**Version:** Phase 1 home composition / Early Stage
+**Version:** Phase 2 ambient weather / Early Stage
 **Status:** Active Development
 **Primary Use:** Self-hosted LAN family dashboard (inventory, shopping via HA, chores, animals, named logins)
 
@@ -131,7 +131,9 @@ home-inventory-dashboard/
 - `POST /api/auth/setup` - First-run Admin credential when nobody can sign in yet
 - `POST /api/auth/login` - Named member + PIN/password
 - `GET /api/auth/check` - Session + signed-in member
-- `GET /api/home` - Home composition payload (greeting, due actions for chores / pet care / Need-to-Buy, shopping glance; HA token never included)
+- `GET /api/home` - Home composition payload (greeting, due actions for chores / pet care / Need-to-Buy, shopping glance, ambient weather; HA token never included)
+- `GET /api/weather` - Cached Open-Meteo glance for the household location
+- `GET/PUT /api/settings/weather` - Read weather location; adults update latitude, longitude, and place label
 - `GET /api/modules` / `GET /api/modules/<id>` - Module registry
 - `GET/POST /api/members` - Household member list / add person with login
 - `PATCH /api/members/<id>` - Update name, role, credential, or active flag
@@ -272,3 +274,4 @@ The following are explicitly **not** goals for this project:
 | 2026-12-20 | 1.3 | Phase 1: chores + animal care modules, home due glances |
 | 2026-12-23 | 1.4 | Named household logins; chores/pets attribution from the signed-in member |
 | 2026-12-23 | 1.5 | Home composition UX: due actions + shopping glance, not a widget dump |
+| 2026-12-23 | 1.6 | Phase 2: ambient Open-Meteo weather on Home; default location south of Lebanon, TN |

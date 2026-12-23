@@ -1314,6 +1314,23 @@ header.compact #logout-btn {
     font-size: 1.02rem;
 }
 
+.home-weather {
+    margin-top: 0.7rem;
+    color: var(--gray-600);
+    font-size: 0.98rem;
+    letter-spacing: 0.01em;
+}
+
+.home-weather.is-stale {
+    color: var(--gray-500);
+}
+
+.settings-status {
+    margin-top: 0.65rem;
+    color: var(--gray-600);
+    font-size: 0.9rem;
+}
+
 .home-stock-setup {
     margin-top: 1rem;
     padding: 0.55rem 0.95rem;
