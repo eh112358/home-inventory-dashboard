@@ -1,6 +1,7 @@
 # IMPORTANT: Create a .env file with SECRET_KEY before running
 # APP_PASSWORD is optional bootstrap for the Admin login on first start
 # HA_URL / HA_TOKEN / HA_TODO_ENTITY are optional (Need-to-Buy → AnyList via HA)
+# Weather uses Open-Meteo with the household lat/lon stored in Settings (no API key)
 # See .env.example for details
 
 services:

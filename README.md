@@ -1,10 +1,11 @@
 # Family Home Dashboard
 
-Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Shopping, Chores, and Animals are live modules. Shopping pushes Need-to-Buy one way to AnyList through Home Assistant.
+Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Shopping, Chores, and Animals are live modules. Shopping pushes Need-to-Buy one way to AnyList through Home Assistant. Home shows ambient weather from Open-Meteo.
 
 ## Features
 
-- **Home** composition — one calm “Today” surface: due chores and pet care you can mark done, Need-to-Buy actions, and a Shopping / AnyList glance
+- **Home** composition — one calm “Today” surface: due chores and pet care you can mark done, Need-to-Buy actions, a Shopping / AnyList glance, and ambient weather (conditions plus high/low)
+- **Weather** — Open-Meteo, no API key. Default location is south of Lebanon, Tennessee. Adults can change latitude and longitude in Settings. If the forecast cannot be fetched, Home still loads.
 - **Inventory module** — Need-to-Buy, stock, purchases, manage items
 - **Shopping** — Need-to-Buy list with a one-way push to AnyList through Home Assistant
 - **Chores** — create, assign, complete with cadence (daily / weekly / as needed)
@@ -75,7 +76,7 @@ The app comes with common household items pre-configured with estimated usage ra
 ## Usage
 
 1. **First login** — Sign in as Admin (bootstrapped from `APP_PASSWORD`, or set on first visit). Add the rest of the household with a PIN or password.
-2. **Home** — See what needs a person today (chores, pet care, Need-to-Buy) and the shopping glance
+2. **Home** — See what needs a person today (chores, pet care, Need-to-Buy), the shopping glance, and local weather
 3. **Inventory → Need to buy** — Items below min stock and low-stock warnings
 4. **Inventory → Stock** — View quantities; tap **Used** when you open/consume an item
 5. **Inventory → Purchases** — Log purchases to increase inventory
@@ -158,8 +159,9 @@ Existing databases keep the seeded **Admin** adult. On upgrade, if Admin has no 
 ```
 backend/
   app.py                 # App shell + SPA routes
-  blueprints/            # auth, inventory, home, modules, chores, pets, shopping
+  blueprints/            # auth, inventory, home, modules, chores, pets, shopping, weather
   ha_client.py           # Home Assistant todo push (no AnyList client)
+  weather_client.py      # Open-Meteo ambient forecast (no API key)
   cadence.py             # daily/weekly/as-needed due helpers
   credentials.py         # PIN / password hashing
   migrations/versions/   # Numbered schema migrations

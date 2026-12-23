@@ -35,8 +35,10 @@ let stockSetupComplete = true;
 let householdMembers = [];
 let currentMember = null;
 let householdSetupComplete = true;
+let homeWeatherTimer = null;
 
 const MODULE_VIEWS = new Set(['home', 'inventory', 'shopping', 'chores', 'pets']);
+const HOME_WEATHER_REFRESH_MS = 30 * 60 * 1000;
 const INVENTORY_TABS = new Set(['overview', 'stock', 'purchases', 'manage']);
 
 // Environment indicator
@@ -182,6 +184,8 @@ function setupEventListeners() {
     if (shoppingPushBtn) shoppingPushBtn.addEventListener('click', handleShoppingPush);
     const changeCredentialForm = document.getElementById('change-credential-form');
     if (changeCredentialForm) changeCredentialForm.addEventListener('submit', handleChangeOwnCredential);
+    const weatherLocationForm = document.getElementById('weather-location-form');
+    if (weatherLocationForm) weatherLocationForm.addEventListener('submit', saveWeatherLocation);
     const householdSetupForm = document.getElementById('household-setup-form');
     if (householdSetupForm) householdSetupForm.addEventListener('submit', handleHouseholdSetupAdd);
     const householdSkip = document.getElementById('household-setup-skip-btn');
@@ -482,6 +486,7 @@ async function loadHome() {
     if (greeting) greeting.textContent = data.greeting || '';
     document.getElementById('home-headline').textContent = data.headline || 'Today';
     document.getElementById('home-supporting').textContent = data.supporting || '';
+    renderHomeWeather(data.weather);
 
     const setupBtn = document.getElementById('home-stock-setup');
     if (setupBtn) setupBtn.classList.toggle('hidden', !data.needs_stock_setup);
@@ -541,6 +546,39 @@ async function loadHome() {
     homeView.classList.remove('home-enter');
     void homeView.offsetWidth;
     homeView.classList.add('home-enter');
+    scheduleHomeWeatherRefresh();
+}
+
+function renderHomeWeather(weather) {
+    const el = document.getElementById('home-weather');
+    if (!el) return;
+    if (!weather) {
+        el.hidden = true;
+        el.textContent = '';
+        return;
+    }
+    const location = weather.location ? ` · ${weather.location}` : '';
+    if (weather.available && weather.line) {
+        el.hidden = false;
+        el.textContent = `${weather.line}${location}`;
+        el.classList.toggle('is-stale', Boolean(weather.stale));
+        return;
+    }
+    el.hidden = false;
+    el.textContent = weather.line || weather.message || 'Weather unavailable';
+    el.classList.add('is-stale');
+}
+
+function scheduleHomeWeatherRefresh() {
+    if (homeWeatherTimer) {
+        clearInterval(homeWeatherTimer);
+        homeWeatherTimer = null;
+    }
+    homeWeatherTimer = setInterval(() => {
+        if (currentView === 'home' && currentMember) {
+            loadHome().catch(() => {});
+        }
+    }, HOME_WEATHER_REFRESH_MS);
 }
 
 function cadenceLabel(cadence) {
@@ -1553,7 +1591,55 @@ async function deletePurchase(id) {
 function openSettingsModal() {
     applyRoleUi();
     renderSettingsMembers();
+    loadWeatherSettings();
     document.getElementById('settings-modal').classList.remove('hidden');
+}
+
+async function loadWeatherSettings() {
+    if (!isAdult()) return;
+    const status = document.getElementById('weather-location-status');
+    try {
+        const data = await api('/settings/weather');
+        if (data.error) throw new Error(data.error);
+        document.getElementById('weather-label').value = data.label || '';
+        document.getElementById('weather-latitude').value = data.latitude;
+        document.getElementById('weather-longitude').value = data.longitude;
+        if (status) {
+            status.hidden = true;
+            status.textContent = '';
+        }
+    } catch (err) {
+        if (status) {
+            status.hidden = false;
+            status.textContent = err.message || 'Could not load weather location';
+        }
+    }
+}
+
+async function saveWeatherLocation(event) {
+    event.preventDefault();
+    const status = document.getElementById('weather-location-status');
+    try {
+        const data = await api('/settings/weather', {
+            method: 'PUT',
+            body: JSON.stringify({
+                label: document.getElementById('weather-label').value,
+                latitude: document.getElementById('weather-latitude').value,
+                longitude: document.getElementById('weather-longitude').value,
+            }),
+        });
+        if (data.error) throw new Error(data.error);
+        if (status) {
+            status.hidden = false;
+            status.textContent = 'Weather location saved.';
+        }
+        if (currentView === 'home') await loadHome();
+    } catch (err) {
+        if (status) {
+            status.hidden = false;
+            status.textContent = err.message || 'Could not save weather location';
+        }
+    }
 }
 
 async function downloadBackup() {
