@@ -1,18 +1,21 @@
 # Family Home Dashboard
 
-Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory is a first-class module; Shopping, Chores, and Animals are scaffolded for upcoming Phase 1 work.
+Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Chores, and Animals are live modules; Shopping (AnyList via Home Assistant) is next.
 
 ## Features
 
-- **Home** composition — calm “what needs a human today” glance (inventory summary now)
+- **Home** composition — calm “what needs a human today” glance (Need-to-Buy, chores due, pet care due)
 - **Inventory module** — Need-to-Buy, stock, purchases, manage items
+- **Chores** — create, assign, complete with cadence (daily / weekly / as needed)
+- **Animals** — pets, care routines, who-did-it logs
 - Log purchases and automatically update inventory
 - **Log usage** (“Used”) to decrement stock — keeps days-left honest (stock truth model B)
 - First-run stock setup so seed zeros do not flood Need-to-Buy
 - Versioned SQLite migrations + household foundations (`members`, chores/pets/shopping tables)
-- Module stubs for Shopping (AnyList via HA later), Chores, Animals
+- Module stub for Shopping (AnyList via HA later)
+- Named household members for assignment and who-did-it (shared password still used to sign in)
 - Usage rate estimation based on a family of 5 (2 adults, 3 young children)
-- Simple shared-password protection (named members come next)
+- Simple shared-password protection
 
 ## Quick Start
 
@@ -67,11 +70,13 @@ The app comes with common household items pre-configured with estimated usage ra
 ## Usage
 
 1. **First login** - Set current quantities for seeded items (or mark all empty). Until this is done, Need-to-Buy stays quiet.
-2. **Home** - See today’s callouts (Need-to-Buy count; other modules soon)
+2. **Home** - See today’s callouts (Need-to-Buy, chores due, pet care due)
 3. **Inventory → Need to buy** - Items below min stock and low-stock warnings
 4. **Inventory → Stock** - View quantities; tap **Used** when you open/consume an item
 5. **Inventory → Purchases** - Log purchases to increase inventory
 6. **Inventory → Manage** - Add/edit/delete consumable types and adjust usage rates
+7. **Chores** - Add people, create chores, mark done with who helped
+8. **Animals** - Add pets, schedule care routines, log who did the task
 
 Module routes: `/`, `/inventory`, `/inventory/stock`, `/shopping`, `/chores`, `/pets`.
 
@@ -110,7 +115,8 @@ docker cp home-inventory:/app/data/inventory.db ./data/inventory.db
 ```
 backend/
   app.py                 # App shell + SPA routes
-  blueprints/            # auth, inventory, home, modules
+  blueprints/            # auth, inventory, home, modules, chores, pets
+  cadence.py             # daily/weekly/as-needed due helpers
   migrations/versions/   # Numbered schema migrations
   database.py            # Connections + seed (separate from migrate)
   common.py              # Shared auth/validation helpers

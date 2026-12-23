@@ -32,6 +32,8 @@ let currentView = 'home';
 let inventoryTab = 'overview';
 let collapsedCategories = JSON.parse(localStorage.getItem('collapsedCategories') || '{}');
 let stockSetupComplete = true;
+let householdMembers = [];
+let selectedActorId = null;
 
 const MODULE_VIEWS = new Set(['home', 'inventory', 'shopping', 'chores', 'pets']);
 const INVENTORY_TABS = new Set(['overview', 'stock', 'purchases', 'manage']);
@@ -164,6 +166,27 @@ function setupEventListeners() {
 
     // FAB (Floating Action Button)
     document.getElementById('fab-add').addEventListener('click', openFabPurchase);
+
+    const addMemberForm = document.getElementById('add-member-form');
+    if (addMemberForm) addMemberForm.addEventListener('submit', handleAddMember);
+    const addChoreForm = document.getElementById('add-chore-form');
+    if (addChoreForm) addChoreForm.addEventListener('submit', handleAddChore);
+    const addPetForm = document.getElementById('add-pet-form');
+    if (addPetForm) addPetForm.addEventListener('submit', handleAddPet);
+    const choreActor = document.getElementById('chore-actor');
+    if (choreActor) {
+        choreActor.addEventListener('change', () => {
+            selectedActorId = choreActor.value ? Number(choreActor.value) : null;
+            syncActorSelects();
+        });
+    }
+    const petActor = document.getElementById('pet-actor');
+    if (petActor) {
+        petActor.addEventListener('change', () => {
+            selectedActorId = petActor.value ? Number(petActor.value) : null;
+            syncActorSelects();
+        });
+    }
 }
 
 // Auth functions
@@ -202,6 +225,7 @@ async function showApp() {
     appScreen.classList.remove('hidden');
 
     await loadCategories();
+    await loadMembers();
     await checkStockSetup();
     await applyRoute(parsePath());
 }
@@ -286,9 +310,13 @@ async function switchView(view) {
             await switchInventoryTab(inventoryTab || 'overview');
             break;
         case 'shopping':
-        case 'chores':
-        case 'pets':
             await loadModuleStub(view);
+            break;
+        case 'chores':
+            await loadChores();
+            break;
+        case 'pets':
+            await loadPets();
             break;
     }
 }
@@ -333,10 +361,14 @@ async function loadHome() {
         const countText = soon && !c.count
             ? 'Soon'
             : String(c.count ?? 0);
+        const preview = (!soon && Array.isArray(c.preview) && c.preview.length)
+            ? c.preview.slice(0, 3).map(item => item.title || item.name).filter(Boolean).join(' · ')
+            : '';
         return `
             <button type="button" class="home-callout ${soon ? 'coming-soon' : ''}" data-module="${escapeHtml(c.module)}">
                 <span class="home-callout-label">${escapeHtml(c.label)}</span>
                 <span class="home-callout-count">${escapeHtml(countText)}</span>
+                ${preview ? `<span class="home-callout-preview">${escapeHtml(preview)}</span>` : ''}
             </button>
         `;
     }).join('');
@@ -359,6 +391,318 @@ async function loadHome() {
 
     if (data.needs_stock_setup) {
         // Banner lives on inventory overview; also nudge from home supporting text
+    }
+}
+
+function cadenceLabel(cadence) {
+    if (cadence === 'daily') return 'Daily';
+    if (cadence === 'weekly') return 'Weekly';
+    return 'As needed';
+}
+
+function memberOptionsHtml(includeAnyone) {
+    const anyone = includeAnyone ? '<option value="">Anyone</option>' : '';
+    return anyone + householdMembers.map(m =>
+        `<option value="${m.id}">${escapeHtml(m.name)}</option>`
+    ).join('');
+}
+
+function syncActorSelects() {
+    ['chore-actor', 'pet-actor'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.innerHTML = memberOptionsHtml(false);
+        if (selectedActorId) el.value = String(selectedActorId);
+    });
+    const assignee = document.getElementById('new-chore-assignee');
+    if (assignee) {
+        const current = assignee.value;
+        assignee.innerHTML = memberOptionsHtml(true);
+        assignee.value = current;
+    }
+}
+
+async function loadMembers() {
+    householdMembers = await api('/members');
+    if (!Array.isArray(householdMembers)) householdMembers = [];
+    if (!selectedActorId && householdMembers.length) {
+        selectedActorId = householdMembers[0].id;
+    }
+    syncActorSelects();
+    const chips = document.getElementById('household-members');
+    if (chips) {
+        chips.innerHTML = householdMembers.map(m => `
+            <span class="member-chip">${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
+        `).join('');
+    }
+}
+
+async function handleAddMember(e) {
+    e.preventDefault();
+    try {
+        const result = await api('/members', {
+            method: 'POST',
+            body: JSON.stringify({
+                name: document.getElementById('new-member-name').value,
+                role: document.getElementById('new-member-role').value,
+            }),
+        });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        e.target.reset();
+        await loadMembers();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+function renderTaskRow(item, kind) {
+    const dueClass = item.is_due ? 'task-row due' : 'task-row';
+    const metaBits = [cadenceLabel(item.cadence)];
+    if (kind === 'chore' && item.assignee_name) metaBits.push(item.assignee_name);
+    if (kind === 'pet' && item.pet_name) metaBits.push(item.pet_name);
+    if (item.last_actor_name && item.last_completed_at) {
+        metaBits.push(`Last: ${item.last_actor_name}`);
+    }
+    const doneAttr = kind === 'chore'
+        ? `data-complete-chore="${item.id}"`
+        : `data-complete-pet-task="${item.id}"`;
+    const removeAttr = kind === 'chore'
+        ? `data-delete-chore="${item.id}"`
+        : `data-delete-pet-task="${item.id}"`;
+    return `
+        <div class="${dueClass}">
+            <div class="task-main">
+                <strong>${escapeHtml(item.title)}</strong>
+                <span class="task-meta">${escapeHtml(metaBits.join(' · '))}</span>
+            </div>
+            <div class="task-actions">
+                <button type="button" class="btn-done" ${doneAttr}>Done</button>
+                <button type="button" class="btn-text" ${removeAttr}>Remove</button>
+            </div>
+        </div>
+    `;
+}
+
+async function loadChores() {
+    await loadMembers();
+    const chores = await api('/chores');
+    if (!Array.isArray(chores)) return;
+    const due = chores.filter(c => c.is_due);
+    const dueList = document.getElementById('chores-due-list');
+    const dueEmpty = document.getElementById('chores-due-empty');
+    const allList = document.getElementById('chores-all-list');
+    const allEmpty = document.getElementById('chores-all-empty');
+
+    dueList.innerHTML = due.map(c => renderTaskRow(c, 'chore')).join('');
+    dueEmpty.classList.toggle('hidden', due.length > 0);
+    allList.innerHTML = chores.map(c => renderTaskRow(c, 'chore')).join('');
+    allEmpty.classList.toggle('hidden', chores.length > 0);
+
+    dueList.querySelectorAll('[data-complete-chore]').forEach(btn => {
+        btn.addEventListener('click', () => completeChore(btn.dataset.completeChore));
+    });
+    allList.querySelectorAll('[data-complete-chore]').forEach(btn => {
+        btn.addEventListener('click', () => completeChore(btn.dataset.completeChore));
+    });
+    dueList.querySelectorAll('[data-delete-chore]').forEach(btn => {
+        btn.addEventListener('click', () => deleteChore(btn.dataset.deleteChore));
+    });
+    allList.querySelectorAll('[data-delete-chore]').forEach(btn => {
+        btn.addEventListener('click', () => deleteChore(btn.dataset.deleteChore));
+    });
+}
+
+async function handleAddChore(e) {
+    e.preventDefault();
+    const assignee = document.getElementById('new-chore-assignee').value;
+    try {
+        const result = await api('/chores', {
+            method: 'POST',
+            body: JSON.stringify({
+                title: document.getElementById('new-chore-title').value,
+                cadence: document.getElementById('new-chore-cadence').value,
+                assignee_member_id: assignee ? Number(assignee) : null,
+            }),
+        });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        e.target.reset();
+        document.getElementById('new-chore-cadence').value = 'as_needed';
+        await loadChores();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function completeChore(id) {
+    try {
+        const result = await api(`/chores/${id}/complete`, {
+            method: 'POST',
+            body: JSON.stringify({ actor_id: selectedActorId }),
+        });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        await loadChores();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function deleteChore(id) {
+    if (!confirm('Remove this chore? History is kept.')) return;
+    try {
+        const result = await api(`/chores/${id}`, { method: 'DELETE' });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        await loadChores();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function loadPets() {
+    await loadMembers();
+    const pets = await api('/pets');
+    if (!Array.isArray(pets)) return;
+    const list = document.getElementById('pets-list');
+    const empty = document.getElementById('pets-empty');
+    empty.classList.toggle('hidden', pets.length > 0);
+
+    list.innerHTML = pets.map(pet => {
+        const tasks = (pet.tasks || []).map(t => renderTaskRow({
+            ...t,
+            pet_name: pet.name,
+        }, 'pet')).join('') || '<p class="empty-note">No care routines yet.</p>';
+        return `
+            <article class="pet-card">
+                <div class="pet-card-header">
+                    <div>
+                        <h3>${escapeHtml(pet.name)}</h3>
+                        <p class="task-meta">${escapeHtml(pet.species || 'Animal')}${pet.due_count ? ` · ${pet.due_count} due` : ''}</p>
+                    </div>
+                    <button type="button" class="btn-text" data-delete-pet="${pet.id}">Remove</button>
+                </div>
+                <form class="form-inline household-form add-pet-task-form" data-pet-id="${pet.id}">
+                    <input type="text" name="title" placeholder="Routine (feed, walk, meds…)" maxlength="200" required>
+                    <select name="cadence">
+                        <option value="daily" selected>Daily</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="as_needed">As needed</option>
+                    </select>
+                    <button type="submit">Add routine</button>
+                </form>
+                <div class="task-list">${tasks}</div>
+            </article>
+        `;
+    }).join('');
+
+    list.querySelectorAll('.add-pet-task-form').forEach(form => {
+        form.addEventListener('submit', handleAddPetTask);
+    });
+    list.querySelectorAll('[data-complete-pet-task]').forEach(btn => {
+        btn.addEventListener('click', () => completePetTask(btn.dataset.completePetTask));
+    });
+    list.querySelectorAll('[data-delete-pet-task]').forEach(btn => {
+        btn.addEventListener('click', () => deletePetTask(btn.dataset.deletePetTask));
+    });
+    list.querySelectorAll('[data-delete-pet]').forEach(btn => {
+        btn.addEventListener('click', () => deletePet(btn.dataset.deletePet));
+    });
+}
+
+async function handleAddPet(e) {
+    e.preventDefault();
+    try {
+        const result = await api('/pets', {
+            method: 'POST',
+            body: JSON.stringify({
+                name: document.getElementById('new-pet-name').value,
+                species: document.getElementById('new-pet-species').value,
+            }),
+        });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        e.target.reset();
+        await loadPets();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function handleAddPetTask(e) {
+    e.preventDefault();
+    const form = e.target;
+    const petId = form.dataset.petId;
+    try {
+        const result = await api(`/pets/${petId}/tasks`, {
+            method: 'POST',
+            body: JSON.stringify({
+                title: form.elements.title.value,
+                cadence: form.elements.cadence.value,
+            }),
+        });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        await loadPets();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function completePetTask(id) {
+    try {
+        const result = await api(`/pet-care-tasks/${id}/complete`, {
+            method: 'POST',
+            body: JSON.stringify({ actor_id: selectedActorId }),
+        });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        await loadPets();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function deletePetTask(id) {
+    if (!confirm('Remove this care routine? History is kept.')) return;
+    try {
+        const result = await api(`/pet-care-tasks/${id}`, { method: 'DELETE' });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        await loadPets();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function deletePet(id) {
+    if (!confirm('Remove this animal from the household list?')) return;
+    try {
+        const result = await api(`/pets/${id}`, { method: 'DELETE' });
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+        await loadPets();
+    } catch (err) {
+        alert(err.message);
     }
 }
 

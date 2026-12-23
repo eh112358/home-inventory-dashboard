@@ -801,5 +801,227 @@ class TestMigrationsAndSpa:
         assert authenticated_client.get('/api/setup/status').status_code == 200
 
 
+# =============================================================================
+# Phase 1 — chores, animal care, household members
+# =============================================================================
+
+class TestMembers:
+    def test_create_member(self, authenticated_client):
+        response = authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Sam', 'role': 'kid'}),
+            content_type='application/json',
+        )
+        assert response.status_code == 201
+        data = json.loads(response.data)
+        assert data['name'] == 'Sam'
+        assert data['role'] == 'kid'
+
+        listed = json.loads(authenticated_client.get('/api/members').data)
+        assert any(m['name'] == 'Sam' for m in listed)
+
+    def test_create_member_requires_name(self, authenticated_client):
+        response = authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'role': 'adult'}),
+            content_type='application/json',
+        )
+        assert response.status_code == 400
+
+    def test_members_require_auth(self, client):
+        assert client.get('/api/members').status_code == 401
+        assert client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Sam'}),
+            content_type='application/json',
+        ).status_code == 401
+
+
+class TestChores:
+    def test_chores_require_auth(self, client):
+        assert client.get('/api/chores').status_code == 401
+
+    def test_create_list_assign_complete(self, authenticated_client):
+        member = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Riley', 'role': 'kid'}),
+            content_type='application/json',
+        ).data)
+
+        created = authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({
+                'title': 'Dishes',
+                'cadence': 'daily',
+                'assignee_member_id': member['id'],
+            }),
+            content_type='application/json',
+        )
+        assert created.status_code == 201
+        chore = json.loads(created.data)
+        assert chore['title'] == 'Dishes'
+        assert chore['assignee_name'] == 'Riley'
+        assert chore['is_due'] is True
+
+        listed = json.loads(authenticated_client.get('/api/chores').data)
+        assert any(c['id'] == chore['id'] for c in listed)
+
+        done = authenticated_client.post(
+            f"/api/chores/{chore['id']}/complete",
+            data=json.dumps({'actor_id': member['id']}),
+            content_type='application/json',
+        )
+        assert done.status_code == 201
+        payload = json.loads(done.data)
+        assert payload['completion']['actor_name'] == 'Riley'
+        assert payload['chore']['is_due'] is False
+
+        history = json.loads(
+            authenticated_client.get(f"/api/chores/{chore['id']}/completions").data
+        )
+        assert len(history) == 1
+        assert history[0]['actor_name'] == 'Riley'
+
+        due = json.loads(authenticated_client.get('/api/chores?due=1').data)
+        assert all(c['id'] != chore['id'] for c in due)
+
+        home = json.loads(authenticated_client.get('/api/home').data)
+        chores_callout = next(c for c in home['callouts'] if c['module'] == 'chores')
+        assert chores_callout['status'] == 'ready'
+
+    def test_as_needed_not_auto_due(self, authenticated_client):
+        created = json.loads(authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({'title': 'Declutter garage', 'cadence': 'as_needed'}),
+            content_type='application/json',
+        ).data)
+        assert created['is_due'] is False
+
+    def test_update_and_soft_delete(self, authenticated_client):
+        chore = json.loads(authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({'title': 'Trash', 'cadence': 'weekly'}),
+            content_type='application/json',
+        ).data)
+
+        updated = json.loads(authenticated_client.patch(
+            f"/api/chores/{chore['id']}",
+            data=json.dumps({'title': 'Take out trash', 'assignee_member_id': None}),
+            content_type='application/json',
+        ).data)
+        assert updated['title'] == 'Take out trash'
+        assert updated['assignee_member_id'] is None
+
+        deleted = authenticated_client.delete(f"/api/chores/{chore['id']}")
+        assert deleted.status_code == 200
+        listed = json.loads(authenticated_client.get('/api/chores').data)
+        assert all(c['id'] != chore['id'] for c in listed)
+
+    def test_invalid_cadence(self, authenticated_client):
+        response = authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({'title': 'Nope', 'cadence': 'hourly'}),
+            content_type='application/json',
+        )
+        assert response.status_code == 400
+
+    def test_chores_module_ready(self, authenticated_client):
+        data = json.loads(authenticated_client.get('/api/modules/chores').data)
+        assert data['status'] == 'ready'
+
+
+class TestPets:
+    def test_pets_require_auth(self, client):
+        assert client.get('/api/pets').status_code == 401
+
+    def test_pet_routine_and_who_did_it(self, authenticated_client):
+        member = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Alex', 'role': 'adult'}),
+            content_type='application/json',
+        ).data)
+
+        pet = json.loads(authenticated_client.post(
+            '/api/pets',
+            data=json.dumps({'name': 'Maple', 'species': 'dog'}),
+            content_type='application/json',
+        ).data)
+        assert pet['name'] == 'Maple'
+        assert pet['tasks'] == []
+
+        task = json.loads(authenticated_client.post(
+            f"/api/pets/{pet['id']}/tasks",
+            data=json.dumps({'title': 'Feed', 'cadence': 'daily'}),
+            content_type='application/json',
+        ).data)
+        assert task['is_due'] is True
+        assert task['pet_name'] == 'Maple'
+
+        due = json.loads(authenticated_client.get('/api/pet-care-tasks?due=1').data)
+        assert any(t['id'] == task['id'] for t in due)
+
+        home = json.loads(authenticated_client.get('/api/home').data)
+        pets_callout = next(c for c in home['callouts'] if c['module'] == 'pets')
+        assert pets_callout['status'] == 'ready'
+        assert pets_callout['count'] >= 1
+
+        done = json.loads(authenticated_client.post(
+            f"/api/pet-care-tasks/{task['id']}/complete",
+            data=json.dumps({'actor_id': member['id']}),
+            content_type='application/json',
+        ).data)
+        assert done['log']['actor_name'] == 'Alex'
+        assert done['task']['is_due'] is False
+
+        logs = json.loads(
+            authenticated_client.get(f"/api/pet-care-tasks/{task['id']}/logs").data
+        )
+        assert logs[0]['actor_name'] == 'Alex'
+
+        pets = json.loads(authenticated_client.get('/api/pets').data)
+        maple = next(p for p in pets if p['id'] == pet['id'])
+        assert maple['due_count'] == 0
+
+    def test_update_and_remove_pet(self, authenticated_client):
+        pet = json.loads(authenticated_client.post(
+            '/api/pets',
+            data=json.dumps({'name': 'Nori', 'species': 'cat'}),
+            content_type='application/json',
+        ).data)
+        updated = json.loads(authenticated_client.patch(
+            f"/api/pets/{pet['id']}",
+            data=json.dumps({'notes': 'Indoor'}),
+            content_type='application/json',
+        ).data)
+        assert updated['notes'] == 'Indoor'
+
+        assert authenticated_client.delete(f"/api/pets/{pet['id']}").status_code == 200
+        listed = json.loads(authenticated_client.get('/api/pets').data)
+        assert all(p['id'] != pet['id'] for p in listed)
+
+    def test_pets_module_ready(self, authenticated_client):
+        data = json.loads(authenticated_client.get('/api/modules/pets').data)
+        assert data['status'] == 'ready'
+        home = json.loads(authenticated_client.get('/api/home').data)
+        statuses = {m['id']: m['status'] for m in home['modules']}
+        assert statuses['chores'] == 'ready'
+        assert statuses['pets'] == 'ready'
+        assert statuses['shopping'] == 'coming_soon'
+
+
+class TestCadence:
+    def test_daily_and_weekly_due_rules(self):
+        from datetime import datetime, timedelta
+        from cadence import is_due
+
+        now = datetime(2026, 12, 20, 15, 0, 0)
+        assert is_due('daily', None, now=now) is True
+        assert is_due('daily', '2026-12-20 08:00:00', now=now) is False
+        assert is_due('daily', '2026-12-19 23:00:00', now=now) is True
+        assert is_due('weekly', (now - timedelta(days=8)).strftime('%Y-%m-%d %H:%M:%S'), now=now) is True
+        assert is_due('weekly', (now - timedelta(days=2)).strftime('%Y-%m-%d %H:%M:%S'), now=now) is False
+        assert is_due('as_needed', None, now=now) is False
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])

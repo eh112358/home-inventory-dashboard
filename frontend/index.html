@@ -214,23 +214,81 @@
         </main>
 
         <main id="chores-view" class="view hidden">
-            <section class="module-stub">
-                <h2>Chores</h2>
-                <p id="chores-stub-summary">
-                    Chore board with cadence, assignees, and completion history.
-                </p>
-                <p class="module-stub-note">Coming soon — tables ready for the next Phase 1 PR.</p>
-            </section>
+            <div class="section household-bar">
+                <div class="section-header">
+                    <h2>Household</h2>
+                </div>
+                <p class="module-hint">Add people so chores can be assigned and marked done with a name.</p>
+                <div id="household-members" class="member-chips"></div>
+                <form id="add-member-form" class="form-inline">
+                    <input type="text" id="new-member-name" placeholder="Name" maxlength="80" required>
+                    <select id="new-member-role">
+                        <option value="adult">Adult</option>
+                        <option value="kid">Kid</option>
+                        <option value="guest">Guest</option>
+                    </select>
+                    <button type="submit">Add person</button>
+                </form>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <h2>Add a chore</h2>
+                </div>
+                <form id="add-chore-form" class="form-inline household-form">
+                    <input type="text" id="new-chore-title" placeholder="Title" maxlength="200" required>
+                    <select id="new-chore-cadence">
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="as_needed" selected>As needed</option>
+                    </select>
+                    <select id="new-chore-assignee">
+                        <option value="">Anyone</option>
+                    </select>
+                    <button type="submit">Add chore</button>
+                </form>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <h2>Due now</h2>
+                    <label class="actor-picker">Who's helping
+                        <select id="chore-actor"></select>
+                    </label>
+                </div>
+                <div id="chores-due-list" class="task-list"></div>
+                <p id="chores-due-empty" class="empty-note hidden">Nothing due — daily and weekly chores are caught up.</p>
+            </div>
+
+            <div class="section">
+                <h2>All chores</h2>
+                <div id="chores-all-list" class="task-list"></div>
+                <p id="chores-all-empty" class="empty-note hidden">No chores yet. Add one above.</p>
+            </div>
         </main>
 
         <main id="pets-view" class="view hidden">
-            <section class="module-stub">
-                <h2>Animals</h2>
-                <p id="pets-stub-summary">
-                    Pet care routines (feed, walk, meds) with who-did-it logs.
-                </p>
-                <p class="module-stub-note">Coming soon — tables ready for the next Phase 1 PR.</p>
-            </section>
+            <div class="section">
+                <div class="section-header">
+                    <h2>Add an animal</h2>
+                </div>
+                <form id="add-pet-form" class="form-inline household-form">
+                    <input type="text" id="new-pet-name" placeholder="Name" maxlength="120" required>
+                    <input type="text" id="new-pet-species" placeholder="Species (dog, cat…)" maxlength="80">
+                    <button type="submit">Add animal</button>
+                </form>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <h2>Animals</h2>
+                    <label class="actor-picker">Who's helping
+                        <select id="pet-actor"></select>
+                    </label>
+                </div>
+                <div id="pets-list" class="pet-list"></div>
+                <p id="pets-empty" class="empty-note hidden">No animals yet. Add one above, then schedule feed, walk, or meds.</p>
+            </div>
         </main>
     </div>
 
