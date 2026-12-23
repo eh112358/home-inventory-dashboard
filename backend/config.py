@@ -16,6 +16,12 @@ class Config:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
 
+    # Optional Home Assistant bridge for Need-to-Buy → AnyList.
+    # Token stays in env; never store it in SQLite or return it to the UI.
+    HA_URL = os.environ.get('HA_URL', '')
+    HA_TOKEN = os.environ.get('HA_TOKEN', '')
+    HA_TODO_ENTITY = os.environ.get('HA_TODO_ENTITY', '')
+
     @classmethod
     def validate(cls):
         """Validate required configuration. Raises ValueError if invalid."""

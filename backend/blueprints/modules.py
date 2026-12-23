@@ -20,9 +20,9 @@ MODULE_META = {
     'shopping': {
         'id': 'shopping',
         'label': 'Shopping',
-        'status': 'coming_soon',
+        'status': 'ready',
         'summary': (
-            'Need-to-Buy will push one-way to AnyList via Home Assistant. '
+            'Need-to-Buy pushes one-way to AnyList via Home Assistant. '
             'Voice and aisle UX stay in AnyList.'
         ),
     },

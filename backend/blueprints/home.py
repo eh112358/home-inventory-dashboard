@@ -145,9 +145,9 @@ def get_home():
             {
                 'module': 'shopping',
                 'label': 'Shopping',
-                'count': 0,
-                'status': 'coming_soon',
-                'preview': [],
+                'count': needs_purchase,
+                'status': 'ready',
+                'preview': need_to_buy_preview,
             },
             {
                 'module': 'chores',
@@ -169,7 +169,7 @@ def get_home():
         },
         'modules': [
             {'id': 'inventory', 'label': 'Inventory', 'status': 'ready'},
-            {'id': 'shopping', 'label': 'Shopping', 'status': 'coming_soon'},
+            {'id': 'shopping', 'label': 'Shopping', 'status': 'ready'},
             {'id': 'chores', 'label': 'Chores', 'status': 'ready'},
             {'id': 'pets', 'label': 'Animals', 'status': 'ready'},
         ],

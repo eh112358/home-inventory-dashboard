@@ -1,19 +1,20 @@
 # Family Home Dashboard
 
-Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Chores, and Animals are live modules; Shopping (AnyList via Home Assistant) is next.
+Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Shopping, Chores, and Animals are live modules. Shopping pushes Need-to-Buy one way to AnyList through Home Assistant.
 
 ## Features
 
 - **Home** composition — calm “what needs a human today” glance (Need-to-Buy, chores due, pet care due)
 - **Inventory module** — Need-to-Buy, stock, purchases, manage items
+- **Shopping** — Need-to-Buy list with a one-way push to AnyList through Home Assistant
 - **Chores** — create, assign, complete with cadence (daily / weekly / as needed)
 - **Animals** — pets, care routines, who-did-it logs
 - Log purchases and automatically update inventory
 - **Log usage** (“Used”) to decrement stock — keeps days-left honest (stock truth model B)
 - First-run stock setup so seed zeros do not flood Need-to-Buy
 - Versioned SQLite migrations + household foundations (`members`, chores/pets/shopping tables)
-- Module stub for Shopping (AnyList via HA later)
 - **Named household logins** — each person signs in with a PIN or password; chores and pet care stamp the signed-in member
+- Voice and aisle UX stay in AnyList; this app never talks to AnyList’s cloud
 - Usage rate estimation based on a family of 5 (2 adults, 3 young children)
 
 ## Quick Start
@@ -57,6 +58,9 @@ Environment variables (set in `.env` file):
 | `APP_PASSWORD` | No | Bootstrap password hashed onto Admin if they have no login yet (min 8 characters) |
 | `DATABASE_PATH` | No | Database file path (default: /app/data/inventory.db) |
 | `APP_ENVIRONMENT` | No | Environment indicator: `dev`, `beta`, `staging`, or `production` (default) |
+| `HA_URL` | No | Home Assistant base URL, e.g. `http://192.168.1.10:8123` |
+| `HA_TOKEN` | No | Home Assistant long-lived access token (env only; never shown in the UI) |
+| `HA_TODO_ENTITY` | No | AnyList shopping-list entity in HA, e.g. `todo.groceries` |
 
 ## Pre-configured Items
 
@@ -76,12 +80,44 @@ The app comes with common household items pre-configured with estimated usage ra
 4. **Inventory → Stock** — View quantities; tap **Used** when you open/consume an item
 5. **Inventory → Purchases** — Log purchases to increase inventory
 6. **Inventory → Manage** — Add/edit/delete consumable types and adjust usage rates
-7. **Chores** — Create chores, assign them, mark done (recorded as the signed-in person)
-8. **Animals** — Add pets, schedule care routines, log care as the signed-in person
+7. **Shopping** — See Need-to-Buy and push those names to AnyList when Home Assistant is configured
+8. **Chores** — Create chores, assign them, mark done (recorded as the signed-in person)
+9. **Animals** — Add pets, schedule care routines, log care as the signed-in person
 
 Kids and guests can use chores, animals, inventory, and shopping. Backup/restore and household login management stay with adults.
 
 Module routes: `/`, `/inventory`, `/inventory/stock`, `/shopping`, `/chores`, `/pets`.
+
+### Shopping and AnyList via Home Assistant
+
+This app does **not** include an AnyList client or scraper. Home Assistant’s official AnyList integration owns the AnyList account. The family app only calls Home Assistant:
+
+**Need-to-Buy → Home Assistant `todo.add_item` → AnyList shopping list**
+
+Voice stays first-party AnyList (Alexa or Siri). Checking items off at the store stays in AnyList. Inventory quantities stay in this app — there is no reverse sync from AnyList.
+
+#### Map an AnyList list to `HA_TODO_ENTITY`
+
+1. In Home Assistant, add the **AnyList** integration (Settings → Devices & services → Add integration → AnyList) with the AnyList account email and password.
+2. Wait until AnyList shopping lists appear as to-do entities. Each AnyList shopping list becomes one `todo.*` entity. The entity state is the number of incomplete items.
+3. Find the entity ID for the list the household uses at the store:
+   - Settings → Devices & services → **Entities**, filter `todo.`
+   - Open the AnyList list (friendly name is often the AnyList list name, such as Groceries)
+   - Copy the **Entity ID**, for example `todo.groceries`
+4. Create a long-lived access token: click the HA user profile → **Security** → **Long-lived access tokens**.
+5. Put these in `.env` (or Docker env) and restart the app:
+
+```env
+HA_URL=http://192.168.1.10:8123
+HA_TOKEN=your-long-lived-token
+HA_TODO_ENTITY=todo.groceries
+```
+
+Use the LAN address of Home Assistant. If this app runs in Docker and Home Assistant is on the same machine, `HA_URL` still needs a host the container can reach (LAN IP, or `host.docker.internal` where that works). Do not put the token in Settings or the database.
+
+If `HA_URL`, `HA_TOKEN`, or `HA_TODO_ENTITY` is missing, Shopping still shows Need-to-Buy and explains that push is unavailable.
+
+A repeated push skips names that are already incomplete on that Home Assistant list.
 
 ### Stock truth model
 
@@ -122,7 +158,8 @@ Existing databases keep the seeded **Admin** adult. On upgrade, if Admin has no 
 ```
 backend/
   app.py                 # App shell + SPA routes
-  blueprints/            # auth, inventory, home, modules, chores, pets
+  blueprints/            # auth, inventory, home, modules, chores, pets, shopping
+  ha_client.py           # Home Assistant todo push (no AnyList client)
   cadence.py             # daily/weekly/as-needed due helpers
   credentials.py         # PIN / password hashing
   migrations/versions/   # Numbered schema migrations

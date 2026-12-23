@@ -779,7 +779,7 @@ class TestHomeAndModules:
         response = authenticated_client.get('/api/modules/shopping')
         assert response.status_code == 200
         data = json.loads(response.data)
-        assert data['status'] == 'coming_soon'
+        assert data['status'] == 'ready'
         assert 'AnyList' in data['summary']
 
     def test_unknown_module(self, authenticated_client):
@@ -1112,7 +1112,7 @@ class TestPets:
         statuses = {m['id']: m['status'] for m in home['modules']}
         assert statuses['chores'] == 'ready'
         assert statuses['pets'] == 'ready'
-        assert statuses['shopping'] == 'coming_soon'
+        assert statuses['shopping'] == 'ready'
 
 
 class TestCadence:
@@ -1160,6 +1160,204 @@ class TestNamedLoginAttribution:
             authenticated_client, member_id=member['id'], credential='guest-password'
         )
         assert response.status_code == 401
+
+
+class TestShoppingBridge:
+    def _clear_ha_env(self, monkeypatch):
+        for key in ('HA_URL', 'HA_TOKEN', 'HA_TODO_ENTITY'):
+            monkeypatch.delenv(key, raising=False)
+            monkeypatch.setattr(Config, key, '', raising=False)
+
+    def _configure_ha(self, monkeypatch):
+        monkeypatch.setenv('HA_URL', 'http://ha.test:8123')
+        monkeypatch.setenv('HA_TOKEN', 'secret-ha-token')
+        monkeypatch.setenv('HA_TODO_ENTITY', 'todo.groceries')
+
+    def _complete_setup_and_need_milk(self, client):
+        client.post(
+            '/api/setup/stock',
+            data=json.dumps({'items': []}),
+            content_type='application/json',
+        )
+        items = json.loads(client.get('/api/consumables').data)
+        milk = next(i for i in items if i['name'] == 'Milk')
+        return milk
+
+    def test_shopping_requires_auth(self, client):
+        assert client.get('/api/shopping').status_code == 401
+        assert client.post('/api/shopping/push').status_code == 401
+
+    def test_shopping_unconfigured_is_graceful(self, authenticated_client, monkeypatch):
+        self._clear_ha_env(monkeypatch)
+        self._complete_setup_and_need_milk(authenticated_client)
+        response = authenticated_client.get('/api/shopping')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['ha']['configured'] is False
+        assert 'not configured' in data['ha']['message'].lower()
+        assert 'secret-ha-token' not in json.dumps(data)
+        assert 'token' not in data['ha']
+        assert data['count'] > 0
+        names = {item['name'] for item in data['need_to_buy']}
+        assert 'Milk' in names
+
+        push = authenticated_client.post(
+            '/api/shopping/push',
+            data=json.dumps({}),
+            content_type='application/json',
+        )
+        assert push.status_code == 200
+        pushed = json.loads(push.data)
+        assert pushed['ok'] is False
+        assert pushed['configured'] is False
+        assert pushed['pushed'] == []
+
+    def test_shopping_hides_need_to_buy_before_setup(self, authenticated_client, monkeypatch):
+        self._clear_ha_env(monkeypatch)
+        data = json.loads(authenticated_client.get('/api/shopping').data)
+        assert data['stock_setup_complete'] is False
+        assert data['need_to_buy'] == []
+
+    def test_push_adds_need_to_buy_via_ha(self, authenticated_client, monkeypatch):
+        self._configure_ha(monkeypatch)
+        milk = self._complete_setup_and_need_milk(authenticated_client)
+        calls = []
+
+        def fake_incomplete():
+            return set()
+
+        def fake_add(name, entity=None):
+            calls.append(name)
+
+        monkeypatch.setattr('blueprints.shopping.incomplete_item_names', fake_incomplete)
+        monkeypatch.setattr('blueprints.shopping.add_todo_item', fake_add)
+
+        listing = json.loads(authenticated_client.get('/api/shopping').data)
+        assert listing['ha']['configured'] is True
+        assert listing['ha']['todo_entity'] == 'todo.groceries'
+        assert 'secret-ha-token' not in json.dumps(listing)
+
+        response = authenticated_client.post(
+            '/api/shopping/push',
+            data=json.dumps({}),
+            content_type='application/json',
+        )
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['ok'] is True
+        assert milk['name'] in calls
+        assert any(item['name'] == 'Milk' for item in data['pushed'])
+        assert 'secret-ha-token' not in json.dumps(data)
+
+        # Inventory quantity is unchanged — one-way push only
+        consumables = json.loads(authenticated_client.get('/api/consumables').data)
+        milk_after = next(i for i in consumables if i['id'] == milk['id'])
+        assert milk_after['current_quantity'] == 0
+
+    def test_push_skips_items_already_on_ha_list(self, authenticated_client, monkeypatch):
+        self._configure_ha(monkeypatch)
+        self._complete_setup_and_need_milk(authenticated_client)
+        added = []
+
+        monkeypatch.setattr(
+            'blueprints.shopping.incomplete_item_names',
+            lambda: {'milk'},
+        )
+        monkeypatch.setattr(
+            'blueprints.shopping.add_todo_item',
+            lambda name, entity=None: added.append(name),
+        )
+
+        response = authenticated_client.post(
+            '/api/shopping/push',
+            data=json.dumps({}),
+            content_type='application/json',
+        )
+        data = json.loads(response.data)
+        assert response.status_code == 200
+        assert 'Milk' not in added
+        assert any(item['name'] == 'Milk' for item in data['skipped'])
+
+    def test_push_reports_ha_failure(self, authenticated_client, monkeypatch):
+        self._configure_ha(monkeypatch)
+        self._complete_setup_and_need_milk(authenticated_client)
+
+        from ha_client import HaError
+
+        monkeypatch.setattr(
+            'blueprints.shopping.incomplete_item_names',
+            lambda: set(),
+        )
+
+        def boom(name, entity=None):
+            raise HaError('Could not reach Home Assistant')
+
+        monkeypatch.setattr('blueprints.shopping.add_todo_item', boom)
+
+        response = authenticated_client.post(
+            '/api/shopping/push',
+            data=json.dumps({}),
+            content_type='application/json',
+        )
+        assert response.status_code == 502
+        data = json.loads(response.data)
+        assert data['ok'] is False
+        assert data['failed']
+        assert 'Home Assistant' in data['message']
+
+    def test_ha_client_add_item_posts_todo_service(self, monkeypatch):
+        self._configure_ha(monkeypatch)
+        captured = {}
+
+        class FakeResponse:
+            status = 200
+
+            def read(self):
+                return b'[]'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=0):
+            captured['url'] = request.full_url
+            captured['method'] = request.get_method()
+            captured['auth'] = request.get_header('Authorization')
+            captured['body'] = json.loads(request.data.decode('utf-8'))
+            captured['timeout'] = timeout
+            return FakeResponse()
+
+        monkeypatch.setattr('ha_client.urllib.request.urlopen', fake_urlopen)
+        from ha_client import add_todo_item
+        add_todo_item('Milk')
+        assert captured['url'] == 'http://ha.test:8123/api/services/todo/add_item'
+        assert captured['method'] == 'POST'
+        assert captured['auth'] == 'Bearer secret-ha-token'
+        assert captured['body'] == {'entity_id': 'todo.groceries', 'item': 'Milk'}
+
+    def test_shopping_module_ready(self, authenticated_client):
+        data = json.loads(authenticated_client.get('/api/modules/shopping').data)
+        assert data['status'] == 'ready'
+        home = json.loads(authenticated_client.get('/api/home').data)
+        shopping = next(m for m in home['modules'] if m['id'] == 'shopping')
+        assert shopping['status'] == 'ready'
+
+    def test_repo_has_no_anylist_client(self):
+        backend_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        banned = ('aioanylist', 'anylist.com', 'api.anylist')
+        for dirpath, _dirnames, filenames in os.walk(backend_root):
+            if 'tests' in dirpath.split(os.sep):
+                continue
+            for filename in filenames:
+                if not filename.endswith('.py'):
+                    continue
+                path = os.path.join(dirpath, filename)
+                with open(path, encoding='utf-8') as handle:
+                    text = handle.read().lower()
+                for needle in banned:
+                    assert needle not in text, f'{path} contains {needle}'
 
 
 if __name__ == '__main__':

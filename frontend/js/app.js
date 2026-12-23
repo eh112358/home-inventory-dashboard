@@ -178,6 +178,8 @@ function setupEventListeners() {
     if (addChoreForm) addChoreForm.addEventListener('submit', handleAddChore);
     const addPetForm = document.getElementById('add-pet-form');
     if (addPetForm) addPetForm.addEventListener('submit', handleAddPet);
+    const shoppingPushBtn = document.getElementById('shopping-push-btn');
+    if (shoppingPushBtn) shoppingPushBtn.addEventListener('click', handleShoppingPush);
     const changeCredentialForm = document.getElementById('change-credential-form');
     if (changeCredentialForm) changeCredentialForm.addEventListener('submit', handleChangeOwnCredential);
     const householdSetupForm = document.getElementById('household-setup-form');
@@ -404,7 +406,7 @@ async function switchView(view) {
             await switchInventoryTab(inventoryTab || 'overview');
             break;
         case 'shopping':
-            await loadModuleStub(view);
+            await loadShopping();
             break;
         case 'chores':
             await loadChores();
@@ -894,15 +896,69 @@ async function deletePet(id) {
     }
 }
 
-async function loadModuleStub(moduleId) {
+async function loadShopping() {
+    const data = await api('/shopping');
+    const voice = document.getElementById('shopping-voice-note');
+    if (voice && data.voice_note) voice.textContent = data.voice_note;
+
+    const statusEl = document.getElementById('shopping-ha-status');
+    const ha = data.ha || {};
+    statusEl.textContent = ha.message || '';
+    statusEl.classList.toggle('ha-ready', !!ha.configured);
+    statusEl.classList.toggle('ha-missing', !ha.configured);
+
+    const setupNote = document.getElementById('shopping-setup-note');
+    setupNote.classList.toggle('hidden', !data.needs_stock_setup);
+
+    const items = Array.isArray(data.need_to_buy) ? data.need_to_buy : [];
+    const list = document.getElementById('shopping-need-list');
+    const empty = document.getElementById('shopping-need-empty');
+    empty.classList.toggle('hidden', items.length > 0 || data.needs_stock_setup);
+    list.innerHTML = items.map(item => {
+        const qty = item.current_quantity ?? 0;
+        const unit = item.unit || '';
+        const min = item.min_stock_level ?? 0;
+        return `
+            <div class="task-row due">
+                <div class="task-main">
+                    <strong>${escapeHtml(item.category_icon || '')} ${escapeHtml(item.name)}</strong>
+                    <span class="task-meta">${escapeHtml(String(qty))} ${escapeHtml(unit)} on hand · min ${escapeHtml(String(min))}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const pushBtn = document.getElementById('shopping-push-btn');
+    const canPush = !!ha.configured && items.length > 0 && !data.needs_stock_setup;
+    pushBtn.disabled = !canPush;
+    pushBtn.title = canPush
+        ? 'Push these names to Home Assistant, which writes them to AnyList'
+        : (ha.configured ? 'Nothing to push' : (ha.message || 'Home Assistant is not configured'));
+
+    document.querySelectorAll('#shopping-view [data-view]').forEach(btn => {
+        btn.onclick = () => navigateTo(btn.dataset.view);
+    });
+}
+
+async function handleShoppingPush() {
+    const resultEl = document.getElementById('shopping-push-result');
+    const pushBtn = document.getElementById('shopping-push-btn');
+    pushBtn.disabled = true;
+    resultEl.classList.remove('hidden', 'error');
+    resultEl.textContent = 'Pushing…';
     try {
-        const meta = await api(`/modules/${moduleId}`);
-        const summaryEl = document.getElementById(`${moduleId}-stub-summary`);
-        if (summaryEl && meta.summary) {
-            summaryEl.textContent = meta.summary;
+        const result = await api('/shopping/push', { method: 'POST', body: JSON.stringify({}) });
+        resultEl.textContent = result.message || result.error || 'Push finished.';
+        if (result.error || result.ok === false) {
+            resultEl.classList.add('error');
         }
-    } catch {
-        // Stub copy in HTML is fine as fallback
+        await loadShopping();
+        resultEl.classList.remove('hidden');
+    } catch (err) {
+        resultEl.textContent = err.message;
+        resultEl.classList.add('error');
+        resultEl.classList.remove('hidden');
+        pushBtn.disabled = false;
     }
 }
 
