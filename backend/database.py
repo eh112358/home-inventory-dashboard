@@ -196,8 +196,60 @@ def init_db():
 
     cursor = conn.cursor()
     seed_defaults(cursor)
+    bootstrap_member_credentials(cursor)
     conn.commit()
     conn.close()
+
+
+def bootstrap_member_credentials(cursor):
+    """Map legacy shared APP_PASSWORD onto Admin if they have no login yet.
+
+    Existing installs keep signing in as Admin with the password they already
+    set in the environment. Once any member has a credential, this is a no-op
+    so a later APP_PASSWORD change cannot reset household logins.
+    """
+    from config import Config
+    from credentials import hash_credential, member_has_credential
+
+    cursor.execute(
+        'SELECT id, name, role, password_hash, pin_hash FROM members WHERE is_active = 1'
+    )
+    members = cursor.fetchall()
+    if any(member_has_credential(row) for row in members):
+        return
+
+    password = Config.APP_PASSWORD
+    if not password:
+        return
+
+    admin = None
+    for row in members:
+        if row['name'] == 'Admin' and row['role'] == 'adult':
+            admin = row
+            break
+    if admin is None:
+        for row in members:
+            if row['role'] == 'adult':
+                admin = row
+                break
+    if admin is None and members:
+        admin = members[0]
+    if admin is None:
+        return
+
+    kind, hashed, err = hash_credential(password)
+    if err or not hashed:
+        return
+    if kind == 'pin':
+        cursor.execute(
+            'UPDATE members SET pin_hash = ?, password_hash = NULL WHERE id = ?',
+            (hashed, admin['id']),
+        )
+    else:
+        cursor.execute(
+            'UPDATE members SET password_hash = ?, pin_hash = NULL WHERE id = ?',
+            (hashed, admin['id']),
+        )
 
 
 if __name__ == '__main__':

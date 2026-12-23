@@ -3,8 +3,8 @@ Test Plan for Home Inventory Application
 =========================================
 
 1. Authentication Tests
-   - Test login with correct password
-   - Test login with incorrect password
+   - Test named Admin login with bootstrapped password
+   - Test login with incorrect credential
    - Test logout functionality
    - Test auth check endpoint
    - Test protected endpoints without auth
@@ -59,8 +59,29 @@ from app import app
 from database import init_db, get_db
 from config import Config
 
-# Test password constant
+# Test password constant (bootstrapped onto Admin)
 TEST_PASSWORD = 'testpassword123'
+
+
+def admin_member_id(client):
+    household = json.loads(client.get('/api/auth/household').data)
+    admin = next(m for m in household['members'] if m['name'] == 'Admin')
+    return admin['id']
+
+
+def login_as(client, member_id=None, credential=TEST_PASSWORD, name=None):
+    payload = {'credential': credential}
+    if member_id is not None:
+        payload['member_id'] = member_id
+    elif name:
+        payload['name'] = name
+    else:
+        payload['member_id'] = admin_member_id(client)
+    return client.post(
+        '/api/auth/login',
+        data=json.dumps(payload),
+        content_type='application/json',
+    )
 
 
 @pytest.fixture
@@ -85,10 +106,8 @@ def client():
 
 @pytest.fixture
 def authenticated_client(client):
-    """Create an authenticated test client."""
-    client.post('/api/auth/login',
-                data=json.dumps({'password': TEST_PASSWORD}),
-                content_type='application/json')
+    """Create an authenticated test client signed in as Admin."""
+    login_as(client)
     return client
 
 
@@ -98,22 +117,39 @@ def authenticated_client(client):
 
 class TestAuthentication:
     def test_login_correct_password(self, client):
-        """Test login with correct password returns success."""
-        response = client.post('/api/auth/login',
-                               data=json.dumps({'password': TEST_PASSWORD}),
-                               content_type='application/json')
+        """Admin signs in with the credential bootstrapped from APP_PASSWORD."""
+        response = login_as(client)
         assert response.status_code == 200
         data = json.loads(response.data)
         assert data['success'] is True
+        assert data['member']['name'] == 'Admin'
+        assert data['member']['role'] == 'adult'
 
     def test_login_incorrect_password(self, client):
-        """Test login with incorrect password returns 401."""
-        response = client.post('/api/auth/login',
-                               data=json.dumps({'password': 'wrongpassword'}),
-                               content_type='application/json')
+        """Test login with incorrect credential returns 401."""
+        response = login_as(client, credential='wrongpassword')
         assert response.status_code == 401
         data = json.loads(response.data)
         assert 'error' in data
+
+    def test_shared_password_only_is_rejected(self, client):
+        """Legacy password-only login is no longer accepted."""
+        response = client.post(
+            '/api/auth/login',
+            data=json.dumps({'password': TEST_PASSWORD}),
+            content_type='application/json',
+        )
+        assert response.status_code == 400
+
+    def test_household_login_list_is_public(self, client):
+        response = client.get('/api/auth/household')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['needs_setup'] is False
+        assert data['members'][0]['name'] == 'Admin'
+        assert data['members'][0]['has_credential'] is True
+        assert 'password_hash' not in data['members'][0]
+        assert 'pin_hash' not in data['members'][0]
 
     def test_logout(self, authenticated_client):
         """Test logout clears session."""
@@ -138,6 +174,7 @@ class TestAuthentication:
         assert response.status_code == 200
         data = json.loads(response.data)
         assert data['authenticated'] is True
+        assert data['member']['name'] == 'Admin'
 
     def test_protected_endpoint_without_auth(self, client):
         """Test protected endpoints return 401 without auth."""
@@ -734,7 +771,7 @@ class TestHomeAndModules:
         response = authenticated_client.get('/api/modules')
         assert response.status_code == 200
         data = json.loads(response.data)
-        assert data['schema_version'] >= 2
+        assert data['schema_version'] >= 3
         ids = {m['id'] for m in data['modules']}
         assert 'home' in ids and 'inventory' in ids
 
@@ -809,7 +846,7 @@ class TestMembers:
     def test_create_member(self, authenticated_client):
         response = authenticated_client.post(
             '/api/members',
-            data=json.dumps({'name': 'Sam', 'role': 'kid'}),
+            data=json.dumps({'name': 'Sam', 'role': 'kid', 'credential': '2468'}),
             content_type='application/json',
         )
         assert response.status_code == 201
@@ -823,10 +860,75 @@ class TestMembers:
     def test_create_member_requires_name(self, authenticated_client):
         response = authenticated_client.post(
             '/api/members',
-            data=json.dumps({'role': 'adult'}),
+            data=json.dumps({'role': 'adult', 'credential': '24682468'}),
             content_type='application/json',
         )
         assert response.status_code == 400
+
+    def test_create_member_requires_credential(self, authenticated_client):
+        response = authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Sam', 'role': 'kid'}),
+            content_type='application/json',
+        )
+        assert response.status_code == 400
+
+    def test_kid_can_sign_in_with_pin(self, authenticated_client):
+        member = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Sam', 'role': 'kid', 'credential': '2468'}),
+            content_type='application/json',
+        ).data)
+        authenticated_client.post('/api/auth/logout')
+        response = login_as(authenticated_client, member_id=member['id'], credential='2468')
+        assert response.status_code == 200
+        check = json.loads(authenticated_client.get('/api/auth/check').data)
+        assert check['member']['name'] == 'Sam'
+        assert check['member']['role'] == 'kid'
+
+    def test_kid_cannot_manage_household_or_backup(self, authenticated_client):
+        member = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Sam', 'role': 'kid', 'credential': '2468'}),
+            content_type='application/json',
+        ).data)
+        login_as(authenticated_client, member_id=member['id'], credential='2468')
+        assert authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Pat', 'role': 'adult', 'credential': 'pat-password'}),
+            content_type='application/json',
+        ).status_code == 403
+        assert authenticated_client.get('/api/backup/download').status_code == 403
+        assert authenticated_client.get('/api/chores').status_code == 200
+        assert authenticated_client.get('/api/pets').status_code == 200
+        own = authenticated_client.patch(
+            f"/api/members/{member['id']}",
+            data=json.dumps({'credential': '9753'}),
+            content_type='application/json',
+        )
+        assert own.status_code == 200
+
+    def test_first_run_setup_when_no_credentials(self, client):
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute('UPDATE members SET password_hash = NULL, pin_hash = NULL')
+        conn.commit()
+        conn.close()
+
+        household = json.loads(client.get('/api/auth/household').data)
+        assert household['needs_setup'] is True
+
+        setup = client.post(
+            '/api/auth/setup',
+            data=json.dumps({'credential': 'household-admin'}),
+            content_type='application/json',
+        )
+        assert setup.status_code == 200
+        data = json.loads(setup.data)
+        assert data['member']['name'] == 'Admin'
+
+        client.post('/api/auth/logout')
+        assert login_as(client, credential='household-admin').status_code == 200
 
     def test_members_require_auth(self, client):
         assert client.get('/api/members').status_code == 401
@@ -844,7 +946,7 @@ class TestChores:
     def test_create_list_assign_complete(self, authenticated_client):
         member = json.loads(authenticated_client.post(
             '/api/members',
-            data=json.dumps({'name': 'Riley', 'role': 'kid'}),
+            data=json.dumps({'name': 'Riley', 'role': 'kid', 'credential': '1357'}),
             content_type='application/json',
         ).data)
 
@@ -866,14 +968,16 @@ class TestChores:
         listed = json.loads(authenticated_client.get('/api/chores').data)
         assert any(c['id'] == chore['id'] for c in listed)
 
+        login_as(authenticated_client, member_id=member['id'], credential='1357')
         done = authenticated_client.post(
             f"/api/chores/{chore['id']}/complete",
-            data=json.dumps({'actor_id': member['id']}),
+            data=json.dumps({'actor_id': 1}),
             content_type='application/json',
         )
         assert done.status_code == 201
         payload = json.loads(done.data)
         assert payload['completion']['actor_name'] == 'Riley'
+        assert payload['completion']['actor_id'] == member['id']
         assert payload['chore']['is_due'] is False
 
         history = json.loads(
@@ -937,7 +1041,7 @@ class TestPets:
     def test_pet_routine_and_who_did_it(self, authenticated_client):
         member = json.loads(authenticated_client.post(
             '/api/members',
-            data=json.dumps({'name': 'Alex', 'role': 'adult'}),
+            data=json.dumps({'name': 'Alex', 'role': 'adult', 'credential': 'alex-password'}),
             content_type='application/json',
         ).data)
 
@@ -965,12 +1069,14 @@ class TestPets:
         assert pets_callout['status'] == 'ready'
         assert pets_callout['count'] >= 1
 
+        login_as(authenticated_client, member_id=member['id'], credential='alex-password')
         done = json.loads(authenticated_client.post(
             f"/api/pet-care-tasks/{task['id']}/complete",
-            data=json.dumps({'actor_id': member['id']}),
+            data=json.dumps({'actor_id': 1}),
             content_type='application/json',
         ).data)
         assert done['log']['actor_name'] == 'Alex'
+        assert done['log']['actor_id'] == member['id']
         assert done['task']['is_due'] is False
 
         logs = json.loads(
@@ -1021,6 +1127,39 @@ class TestCadence:
         assert is_due('weekly', (now - timedelta(days=8)).strftime('%Y-%m-%d %H:%M:%S'), now=now) is True
         assert is_due('weekly', (now - timedelta(days=2)).strftime('%Y-%m-%d %H:%M:%S'), now=now) is False
         assert is_due('as_needed', None, now=now) is False
+
+
+class TestNamedLoginAttribution:
+    def test_complete_without_actor_stamps_session_member(self, authenticated_client):
+        chore = json.loads(authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({'title': 'Dishes', 'cadence': 'daily'}),
+            content_type='application/json',
+        ).data)
+        done = json.loads(authenticated_client.post(
+            f"/api/chores/{chore['id']}/complete",
+            data=json.dumps({}),
+            content_type='application/json',
+        ).data)
+        assert done['completion']['actor_name'] == 'Admin'
+
+    def test_inactive_member_cannot_sign_in(self, authenticated_client):
+        member = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Guest Lee', 'role': 'guest', 'credential': 'guest-password'}),
+            content_type='application/json',
+        ).data)
+        patched = authenticated_client.patch(
+            f"/api/members/{member['id']}",
+            data=json.dumps({'is_active': False}),
+            content_type='application/json',
+        )
+        assert patched.status_code == 200
+        authenticated_client.post('/api/auth/logout')
+        response = login_as(
+            authenticated_client, member_id=member['id'], credential='guest-password'
+        )
+        assert response.status_code == 401
 
 
 if __name__ == '__main__':

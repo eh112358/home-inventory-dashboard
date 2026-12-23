@@ -13,9 +13,8 @@ Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Chore
 - First-run stock setup so seed zeros do not flood Need-to-Buy
 - Versioned SQLite migrations + household foundations (`members`, chores/pets/shopping tables)
 - Module stub for Shopping (AnyList via HA later)
-- Named household members for assignment and who-did-it (shared password still used to sign in)
+- **Named household logins** — each person signs in with a PIN or password; chores and pet care stamp the signed-in member
 - Usage rate estimation based on a family of 5 (2 adults, 3 young children)
-- Simple shared-password protection
 
 ## Quick Start
 
@@ -31,6 +30,8 @@ SECRET_KEY=your-long-random-secret-key
 APP_PASSWORD=your-secure-password-min-8-chars
 ```
 
+`APP_PASSWORD` is optional after the first start. If Admin has no login yet, that value is hashed onto Admin so you can sign in as Admin with the password you already use. New installs without `APP_PASSWORD` ask you to set Admin’s PIN or password on first visit.
+
 Generate a secure secret key:
 ```bash
 python -c "import secrets; print(secrets.token_hex(32))"
@@ -44,7 +45,7 @@ docker-compose up -d
 
 3. **Access the application:**
 
-Open http://localhost:828 in your browser and log in with your `APP_PASSWORD`.
+Open http://localhost:828 in your browser, pick your name, and sign in with your PIN or password.
 
 ## Configuration
 
@@ -53,7 +54,7 @@ Environment variables (set in `.env` file):
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `SECRET_KEY` | Yes | Secret key for session encryption |
-| `APP_PASSWORD` | Yes | Application password (min 8 characters) |
+| `APP_PASSWORD` | No | Bootstrap password hashed onto Admin if they have no login yet (min 8 characters) |
 | `DATABASE_PATH` | No | Database file path (default: /app/data/inventory.db) |
 | `APP_ENVIRONMENT` | No | Environment indicator: `dev`, `beta`, `staging`, or `production` (default) |
 
@@ -69,14 +70,16 @@ The app comes with common household items pre-configured with estimated usage ra
 
 ## Usage
 
-1. **First login** - Set current quantities for seeded items (or mark all empty). Until this is done, Need-to-Buy stays quiet.
-2. **Home** - See today’s callouts (Need-to-Buy, chores due, pet care due)
-3. **Inventory → Need to buy** - Items below min stock and low-stock warnings
-4. **Inventory → Stock** - View quantities; tap **Used** when you open/consume an item
-5. **Inventory → Purchases** - Log purchases to increase inventory
-6. **Inventory → Manage** - Add/edit/delete consumable types and adjust usage rates
-7. **Chores** - Add people, create chores, mark done with who helped
-8. **Animals** - Add pets, schedule care routines, log who did the task
+1. **First login** — Sign in as Admin (bootstrapped from `APP_PASSWORD`, or set on first visit). Add the rest of the household with a PIN or password.
+2. **Home** — See today’s callouts (Need-to-Buy, chores due, pet care due)
+3. **Inventory → Need to buy** — Items below min stock and low-stock warnings
+4. **Inventory → Stock** — View quantities; tap **Used** when you open/consume an item
+5. **Inventory → Purchases** — Log purchases to increase inventory
+6. **Inventory → Manage** — Add/edit/delete consumable types and adjust usage rates
+7. **Chores** — Create chores, assign them, mark done (recorded as the signed-in person)
+8. **Animals** — Add pets, schedule care routines, log care as the signed-in person
+
+Kids and guests can use chores, animals, inventory, and shopping. Backup/restore and household login management stay with adults.
 
 Module routes: `/`, `/inventory`, `/inventory/stock`, `/shopping`, `/chores`, `/pets`.
 
@@ -110,6 +113,10 @@ If you previously used the named volume (`inventory-data`), export your data bef
 docker cp home-inventory:/app/data/inventory.db ./data/inventory.db
 ```
 
+### Migrating from the shared password
+
+Existing databases keep the seeded **Admin** adult. On upgrade, if Admin has no credential yet and `APP_PASSWORD` is set, that password is hashed onto Admin. Sign in as Admin, then add named household members.
+
 ## Project layout
 
 ```
@@ -117,6 +124,7 @@ backend/
   app.py                 # App shell + SPA routes
   blueprints/            # auth, inventory, home, modules, chores, pets
   cadence.py             # daily/weekly/as-needed due helpers
+  credentials.py         # PIN / password hashing
   migrations/versions/   # Numbered schema migrations
   database.py            # Connections + seed (separate from migrate)
   common.py              # Shared auth/validation helpers
@@ -137,6 +145,8 @@ export APP_PASSWORD="devpassword"
 
 python app.py
 ```
+
+Sign in as **Admin** with `devpassword`, then add other household members.
 
 Tests:
 

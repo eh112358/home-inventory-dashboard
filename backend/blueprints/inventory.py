@@ -5,6 +5,7 @@ import shutil
 from flask import Blueprint, jsonify, request, send_file
 
 from common import (
+    adult_required,
     login_required,
     resolve_stock_setup_complete,
     set_stock_setup_complete,
@@ -22,7 +23,7 @@ inventory_bp = Blueprint('inventory', __name__)
 # ---------------------------------------------------------------------------
 
 @inventory_bp.route('/api/backup/download', methods=['GET'])
-@login_required
+@adult_required
 def download_backup():
     db_path = Config.DATABASE_PATH
     if not os.path.exists(db_path):
@@ -38,7 +39,7 @@ def download_backup():
 
 
 @inventory_bp.route('/api/backup/upload', methods=['POST'])
-@login_required
+@adult_required
 def upload_backup():
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided'}), 400

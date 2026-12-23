@@ -5,7 +5,7 @@ from cadence import is_due, validate_cadence
 from common import (
     login_required,
     member_name,
-    resolve_actor_id,
+    session_actor_id,
     resolve_optional_member_id,
     validate_string,
 )
@@ -219,7 +219,7 @@ def complete_chore(chore_id):
         conn.close()
         return jsonify({'error': 'Chore not found'}), 404
 
-    actor_id, err = resolve_actor_id(cursor, data)
+    actor_id, err = session_actor_id(cursor)
     if err:
         conn.close()
         return jsonify({'error': err}), 400

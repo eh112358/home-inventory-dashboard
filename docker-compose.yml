@@ -1,4 +1,5 @@
-# IMPORTANT: Create a .env file with SECRET_KEY and APP_PASSWORD before running
+# IMPORTANT: Create a .env file with SECRET_KEY before running
+# APP_PASSWORD is optional bootstrap for the Admin login on first start
 # See .env.example for details
 
 services:

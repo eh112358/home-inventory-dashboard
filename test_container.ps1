@@ -14,7 +14,9 @@ try {
 # Test 2: Login
 Write-Host "2. Testing login..." -ForegroundColor Yellow
 try {
-    $body = '{"password":"HomeInventory2024!"}'
+    $household = Invoke-RestMethod -Uri 'http://localhost:828/api/auth/household'
+    $admin = $household.members | Where-Object { $_.name -eq 'Admin' } | Select-Object -First 1
+    $body = "{`"member_id`":$($admin.id),`"credential`":`"HomeInventory2024!`"}"
     $loginResponse = Invoke-RestMethod -Uri 'http://localhost:828/api/auth/login' -Method Post -Body $body -ContentType 'application/json' -SessionVariable session
     Write-Host "   Login successful: $($loginResponse | ConvertTo-Json -Compress)" -ForegroundColor Green
 } catch {
@@ -60,4 +62,4 @@ Write-Host ""
 Write-Host "All container tests passed!" -ForegroundColor Green
 Write-Host ""
 Write-Host "Application is running at: http://localhost:828" -ForegroundColor Cyan
-Write-Host "Password: HomeInventory2024!" -ForegroundColor Cyan
+Write-Host "Sign in as Admin with password: HomeInventory2024!" -ForegroundColor Cyan

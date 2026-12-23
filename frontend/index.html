@@ -11,10 +11,18 @@
     <div id="login-screen" class="screen">
         <div class="login-container">
             <h1>Family Home</h1>
-            <p>Enter password to continue</p>
+            <p id="login-lead">Choose your name and enter your PIN or password</p>
+            <form id="login-setup-form" class="hidden">
+                <p class="login-hint">Set the Admin PIN or password for this household.</p>
+                <input type="password" id="setup-credential-input" placeholder="Admin PIN or password" required>
+                <button type="submit">Save and continue</button>
+                <p id="login-setup-error" class="error"></p>
+            </form>
             <form id="login-form">
-                <input type="password" id="password-input" placeholder="Password" required>
-                <button type="submit">Login</button>
+                <label class="login-label" for="login-member">Who are you?</label>
+                <select id="login-member" required></select>
+                <input type="password" id="password-input" placeholder="PIN or password" required>
+                <button type="submit">Sign in</button>
                 <p id="login-error" class="error"></p>
             </form>
         </div>
@@ -32,6 +40,7 @@
                 <button class="nav-btn" data-view="chores">Chores</button>
                 <button class="nav-btn" data-view="pets">Animals</button>
             </nav>
+            <span id="signed-in-as" class="signed-in-as"></span>
             <button id="settings-btn">Settings</button>
             <button id="logout-btn">Logout</button>
         </header>
@@ -218,15 +227,16 @@
                 <div class="section-header">
                     <h2>Household</h2>
                 </div>
-                <p class="module-hint">Add people so chores can be assigned and marked done with a name.</p>
+                <p class="module-hint">Signed-in people mark chores and pet care as themselves. Adults can add household logins.</p>
                 <div id="household-members" class="member-chips"></div>
-                <form id="add-member-form" class="form-inline">
+                <form id="add-member-form" class="form-inline adult-only">
                     <input type="text" id="new-member-name" placeholder="Name" maxlength="80" required>
                     <select id="new-member-role">
                         <option value="adult">Adult</option>
                         <option value="kid">Kid</option>
                         <option value="guest">Guest</option>
                     </select>
+                    <input type="password" id="new-member-credential" placeholder="PIN or password" required>
                     <button type="submit">Add person</button>
                 </form>
             </div>
@@ -252,9 +262,7 @@
             <div class="section">
                 <div class="section-header">
                     <h2>Due now</h2>
-                    <label class="actor-picker">Who's helping
-                        <select id="chore-actor"></select>
-                    </label>
+                    <p id="chore-actor-label" class="actor-label"></p>
                 </div>
                 <div id="chores-due-list" class="task-list"></div>
                 <p id="chores-due-empty" class="empty-note hidden">Nothing due — daily and weekly chores are caught up.</p>
@@ -282,9 +290,7 @@
             <div class="section">
                 <div class="section-header">
                     <h2>Animals</h2>
-                    <label class="actor-picker">Who's helping
-                        <select id="pet-actor"></select>
-                    </label>
+                    <p id="pet-actor-label" class="actor-label"></p>
                 </div>
                 <div id="pets-list" class="pet-list"></div>
                 <p id="pets-empty" class="empty-note hidden">No animals yet. Add one above, then schedule feed, walk, or meds.</p>
@@ -406,8 +412,36 @@
         </div>
     </div>
 
+    <!-- First household upgrade wizard -->
+    <div id="household-setup-modal" class="modal hidden">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h3>Who lives here?</h3>
+            </div>
+            <p class="modal-hint">
+                Add named people so everyone can sign in. Chores and pet care will record who did them.
+                You can skip and add people later.
+            </p>
+            <form id="household-setup-form" class="form-inline household-form">
+                <input type="text" id="setup-member-name" placeholder="Name" maxlength="80" required>
+                <select id="setup-member-role">
+                    <option value="adult">Adult</option>
+                    <option value="kid" selected>Kid</option>
+                    <option value="guest">Guest</option>
+                </select>
+                <input type="password" id="setup-member-credential" placeholder="PIN or password" required>
+                <button type="submit">Add person</button>
+            </form>
+            <div id="household-setup-list" class="member-chips"></div>
+            <div class="modal-actions">
+                <button type="button" id="household-setup-skip-btn" class="btn-secondary">Skip for now</button>
+                <button type="button" id="household-setup-done-btn">Done</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Floating Action Button (Mobile) -->
-    <button id="fab-add" class="fab" aria-label="Quick add purchase">
+    <button id="fab-add" class="fab hidden" aria-label="Quick add purchase">
         <span class="fab-icon">+</span>
     </button>
 
@@ -423,11 +457,27 @@
                 <button class="close-modal">&times;</button>
             </div>
             <div class="settings-section">
+                <h4>Your login</h4>
+                <p id="settings-signed-in">Signed in</p>
+                <form id="change-credential-form" class="form-grid">
+                    <div class="form-row">
+                        <label for="own-credential">New PIN or password</label>
+                        <input type="password" id="own-credential" placeholder="4–8 digit PIN or 8+ character password" required>
+                    </div>
+                    <button type="submit">Update my login</button>
+                </form>
+            </div>
+            <div class="settings-section adult-only" id="settings-household-section">
+                <h4>Household logins</h4>
+                <p>Adults can set or reset a PIN or password for someone else.</p>
+                <div id="settings-members" class="settings-members"></div>
+            </div>
+            <div class="settings-section adult-only">
                 <h4>Data Backup</h4>
                 <p>Download your household database for backup or migration.</p>
                 <button id="download-backup-btn" type="button">Download Backup</button>
             </div>
-            <div class="settings-section">
+            <div class="settings-section adult-only">
                 <h4>Restore Data</h4>
                 <p>
                     Upload a previously downloaded backup file. This will replace all current data.

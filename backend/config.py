@@ -2,6 +2,8 @@ import os
 
 class Config:
     SECRET_KEY = os.environ.get('SECRET_KEY')
+    # Optional bootstrap: hashed onto the Admin adult if they have no credential yet.
+    # Sign-in itself is per named household member, not this shared value.
     APP_PASSWORD = os.environ.get('APP_PASSWORD')
 
     # Use platform-appropriate default path
@@ -20,9 +22,7 @@ class Config:
         errors = []
         if not cls.SECRET_KEY:
             errors.append("SECRET_KEY environment variable is required")
-        if not cls.APP_PASSWORD:
-            errors.append("APP_PASSWORD environment variable is required")
-        elif len(cls.APP_PASSWORD) < 8:
+        if cls.APP_PASSWORD and len(cls.APP_PASSWORD) < 8:
             errors.append("APP_PASSWORD must be at least 8 characters")
 
         if errors:
