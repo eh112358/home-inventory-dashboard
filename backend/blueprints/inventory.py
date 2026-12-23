@@ -8,6 +8,7 @@ from common import (
     adult_required,
     login_required,
     resolve_stock_setup_complete,
+    session_actor_id,
     set_stock_setup_complete,
     validate_positive_number,
     validate_string,
@@ -116,7 +117,7 @@ def get_consumables():
 
 
 @inventory_bp.route('/api/consumables', methods=['POST'])
-@login_required
+@adult_required
 def create_consumable():
     data = request.get_json() or {}
 
@@ -154,7 +155,7 @@ def create_consumable():
             name,
             data.get('unit', 'units'),
             usage_rate or 1.0,
-            data.get('usage_rate_period', 'week'),
+            'week',
             min_stock or 1.0,
             data.get('notes')
         ))
@@ -168,7 +169,7 @@ def create_consumable():
 
 
 @inventory_bp.route('/api/consumables/<int:id>', methods=['PUT'])
-@login_required
+@adult_required
 def update_consumable(id):
     data = request.get_json() or {}
     if not data.get('category_id') or not data.get('name'):
@@ -186,7 +187,7 @@ def update_consumable(id):
         data['name'],
         data.get('unit', 'units'),
         data.get('default_usage_rate', 1.0),
-        data.get('usage_rate_period', 'week'),
+        'week',
         data.get('min_stock_level', 1.0),
         data.get('notes'),
         id
@@ -198,7 +199,7 @@ def update_consumable(id):
 
 
 @inventory_bp.route('/api/consumables/<int:id>', methods=['DELETE'])
-@login_required
+@adult_required
 def delete_consumable(id):
     with get_db_connection() as conn:
         cursor = conn.cursor()
@@ -214,7 +215,7 @@ def delete_consumable(id):
 # ---------------------------------------------------------------------------
 
 @inventory_bp.route('/api/inventory/<int:consumable_id>', methods=['PUT'])
-@login_required
+@adult_required
 def update_inventory(consumable_id):
     data = request.get_json() or {}
 
@@ -257,18 +258,20 @@ def get_purchases():
 
     if consumable_id:
         cursor.execute('''
-            SELECT p.*, ct.name as consumable_name, ct.unit
+            SELECT p.*, ct.name as consumable_name, ct.unit, m.name as actor_name
             FROM purchases p
             JOIN consumable_types ct ON p.consumable_type_id = ct.id
+            LEFT JOIN members m ON p.actor_id = m.id
             WHERE p.consumable_type_id = ?
             ORDER BY p.purchase_date DESC
             LIMIT ?
         ''', (consumable_id, limit))
     else:
         cursor.execute('''
-            SELECT p.*, ct.name as consumable_name, ct.unit
+            SELECT p.*, ct.name as consumable_name, ct.unit, m.name as actor_name
             FROM purchases p
             JOIN consumable_types ct ON p.consumable_type_id = ct.id
+            LEFT JOIN members m ON p.actor_id = m.id
             ORDER BY p.purchase_date DESC
             LIMIT ?
         ''', (limit,))
@@ -279,7 +282,7 @@ def get_purchases():
 
 
 @inventory_bp.route('/api/purchases', methods=['POST'])
-@login_required
+@adult_required
 def create_purchase():
     data = request.get_json() or {}
 
@@ -301,18 +304,26 @@ def create_purchase():
         if err:
             return jsonify({'error': err}), 400
 
+    conn = get_db()
+    cursor = conn.cursor()
+    actor_id, actor_err = session_actor_id(cursor)
+    conn.close()
+    if actor_err:
+        return jsonify({'error': actor_err}), 401
+
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO purchases
-            (consumable_type_id, quantity, purchase_date, price, notes)
-            VALUES (?, ?, ?, ?, ?)
+            (consumable_type_id, quantity, purchase_date, price, notes, actor_id)
+            VALUES (?, ?, ?, ?, ?, ?)
         ''', (
             int(consumable_type_id),
             quantity,
             data.get('purchase_date', datetime.now().strftime('%Y-%m-%d')),
             price,
-            data.get('notes')
+            data.get('notes'),
+            actor_id,
         ))
         cursor.execute('''
             UPDATE inventory
@@ -326,7 +337,7 @@ def create_purchase():
 
 
 @inventory_bp.route('/api/purchases/<int:id>', methods=['DELETE'])
-@login_required
+@adult_required
 def delete_purchase(id):
     conn = get_db()
     cursor = conn.cursor()
@@ -380,15 +391,20 @@ def create_usage():
         if not row:
             return jsonify({'error': 'Consumable not found in inventory'}), 404
 
+        actor_id, actor_err = session_actor_id(cursor)
+        if actor_err:
+            return jsonify({'error': actor_err}), 401
+
         cursor.execute('''
             INSERT INTO usage_log
-            (consumable_type_id, quantity_used, usage_date, notes)
-            VALUES (?, ?, ?, ?)
+            (consumable_type_id, quantity_used, usage_date, notes, actor_id)
+            VALUES (?, ?, ?, ?, ?)
         ''', (
             int(consumable_type_id),
             quantity,
             data.get('usage_date', datetime.now().strftime('%Y-%m-%d')),
-            notes
+            notes,
+            actor_id,
         ))
         cursor.execute('''
             UPDATE inventory
@@ -433,7 +449,7 @@ def get_setup_status():
 
 
 @inventory_bp.route('/api/setup/stock', methods=['POST'])
-@login_required
+@adult_required
 def complete_stock_setup():
     data = request.get_json() or {}
     items = data.get('items')
@@ -502,16 +518,7 @@ def get_dashboard():
 
         usage_rate = item['effective_usage_rate'] or item['default_usage_rate']
         current_qty = item['current_quantity'] or 0
-        period = item['usage_rate_period']
-
-        if period == 'day':
-            daily_rate = usage_rate
-        elif period == 'week':
-            daily_rate = usage_rate / 7
-        elif period == 'month':
-            daily_rate = usage_rate / 30
-        else:
-            daily_rate = usage_rate / 7
+        daily_rate = (usage_rate / 7) if usage_rate else 0
 
         if daily_rate > 0:
             days_until_empty = current_qty / daily_rate

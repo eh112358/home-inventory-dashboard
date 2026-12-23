@@ -12,6 +12,7 @@ from common import (
 )
 from credentials import apply_credential
 from database import get_db
+from ha_client import ha_connection_status
 from migrations import get_schema_version
 
 modules_bp = Blueprint('modules', __name__)
@@ -229,6 +230,13 @@ def update_member(member_id):
     member = serialize_member(_member_by_id(cursor, member_id))
     conn.close()
     return jsonify(member)
+
+
+@modules_bp.route('/api/settings/ha', methods=['GET'])
+@login_required
+def get_ha_settings():
+    """Home Assistant connection glance for Settings. Never returns the token."""
+    return jsonify(ha_connection_status())
 
 
 @modules_bp.route('/api/household/setup', methods=['POST'])

@@ -39,7 +39,7 @@ let homeWeatherTimer = null;
 
 const MODULE_VIEWS = new Set(['home', 'inventory', 'shopping', 'chores', 'pets']);
 const HOME_WEATHER_REFRESH_MS = 30 * 60 * 1000;
-const INVENTORY_TABS = new Set(['overview', 'stock', 'purchases', 'manage']);
+const INVENTORY_TABS = new Set(['overview', 'stock', 'purchases']);
 
 // Environment indicator
 async function loadEnvironment() {
@@ -142,7 +142,6 @@ function setupEventListeners() {
     // Category filters
     document.getElementById('dashboard-category-filter').addEventListener('change', loadDashboard);
     document.getElementById('inventory-category-filter').addEventListener('change', loadInventory);
-    document.getElementById('manage-category-filter').addEventListener('change', loadManageItems);
 
     // Forms
     document.getElementById('purchase-form').addEventListener('submit', handleNewPurchase);
@@ -203,6 +202,10 @@ function applyRoleUi() {
     document.querySelectorAll('.adult-only').forEach(el => {
         el.classList.toggle('hidden', !isAdult());
     });
+    const fab = document.getElementById('fab-add');
+    if (fab && currentView === 'inventory') {
+        fab.classList.toggle('hidden', !isAdult());
+    }
     const signedIn = document.getElementById('signed-in-as');
     if (signedIn) {
         signedIn.textContent = currentMember ? currentMember.name : '';
@@ -338,7 +341,9 @@ function parsePath() {
     const parts = raw.split('/');
     const view = MODULE_VIEWS.has(parts[0]) ? parts[0] : 'home';
     let tab = 'overview';
-    if (view === 'inventory' && parts[1] && INVENTORY_TABS.has(parts[1])) {
+    if (view === 'inventory' && parts[1] === 'manage') {
+        tab = 'stock';
+    } else if (view === 'inventory' && parts[1] && INVENTORY_TABS.has(parts[1])) {
         tab = parts[1];
     }
     return { view, inventoryTab: tab };
@@ -376,7 +381,7 @@ async function checkStockSetup() {
     try {
         const status = await api('/setup/status');
         stockSetupComplete = !!status.stock_setup_complete;
-        if (status.needs_stock_setup && !shouldShowHouseholdSetup()) {
+        if (status.needs_stock_setup && isAdult() && !shouldShowHouseholdSetup()) {
             await openStockSetupModal();
         }
     } catch {
@@ -401,7 +406,7 @@ async function switchView(view) {
     // FAB is inventory-oriented; keep home calm
     const fab = document.getElementById('fab-add');
     if (fab) {
-        fab.classList.toggle('hidden', view !== 'inventory');
+        fab.classList.toggle('hidden', view !== 'inventory' || !isAdult());
     }
 
     switch (view) {
@@ -443,9 +448,6 @@ async function switchInventoryTab(tab) {
             break;
         case 'purchases':
             await loadPurchases();
-            break;
-        case 'manage':
-            await loadManageItems();
             break;
     }
 }
@@ -699,7 +701,7 @@ async function finishHouseholdSetup() {
         return;
     }
     document.getElementById('household-setup-modal').classList.add('hidden');
-    if (!stockSetupComplete) {
+    if (!stockSetupComplete && isAdult()) {
         await openStockSetupModal();
     }
 }
@@ -1020,7 +1022,7 @@ async function loadShopping() {
     }).join('');
 
     const pushBtn = document.getElementById('shopping-push-btn');
-    const canPush = !!ha.configured && items.length > 0 && !data.needs_stock_setup;
+    const canPush = isAdult() && !!ha.configured && items.length > 0 && !data.needs_stock_setup;
     pushBtn.disabled = !canPush;
     pushBtn.title = canPush
         ? 'Push these names to Home Assistant, which writes them to AnyList'
@@ -1063,7 +1065,6 @@ function populateCategorySelects() {
     const selects = [
         'dashboard-category-filter',
         'inventory-category-filter',
-        'manage-category-filter',
         'new-item-category',
         'edit-item-category'
     ];
@@ -1150,13 +1151,6 @@ async function loadPurchases() {
     renderPurchasesTable(purchases);
 }
 
-async function loadManageItems() {
-    const categoryFilter = document.getElementById('manage-category-filter').value;
-    const endpoint = categoryFilter ? `/consumables?category_id=${categoryFilter}` : '/consumables';
-    consumables = await api(endpoint);
-    renderManageList();
-}
-
 // Render functions
 function renderItemsGrid(containerId, items, showUrgent) {
     const container = document.getElementById(containerId);
@@ -1189,10 +1183,10 @@ function renderItemsGrid(containerId, items, showUrgent) {
                     <span class="item-days ${daysClass}">${daysText}</span>
                 </div>
                 <div class="item-actions">
-                    <button class="btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
+                    ${isAdult() ? `<button class="btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
                         + Purchase
                     </button>
-                    <button class="btn-edit" data-id="${item.id}">Edit</button>
+                    <button class="btn-edit" data-id="${item.id}">Edit</button>` : ''}
                 </div>
             </div>
         `;
@@ -1225,10 +1219,10 @@ function renderInventoryList() {
                 </div>
                 <div class="list-item-meta">
                     <span class="list-item-category">${escapeHtml(item.category_icon)} ${escapeHtml(item.category_name)}</span>
-                    <span class="list-item-usage">${usageRate}/${escapeHtml(item.usage_rate_period.charAt(0))}</span>
+                    <span class="list-item-usage">${usageRate}/wk</span>
                     <span class="list-item-min">Min: ${item.min_stock_level}</span>
                     <button class="btn-usage" data-id="${item.id}" data-name="${escapeHtml(item.name)}" data-unit="${escapeHtml(item.unit)}">Used</button>
-                    <button class="btn-edit" data-id="${item.id}">Edit</button>
+                    ${isAdult() ? `<button class="btn-edit" data-id="${item.id}">Edit</button>` : ''}
                 </div>
             </div>
         `;
@@ -1289,6 +1283,7 @@ function renderPurchasesTable(purchases) {
                         <th>Item</th>
                         <th>Quantity</th>
                         <th>Price</th>
+                        <th>By</th>
                         <th>Action</th>
                     </tr>
                 </thead>
@@ -1299,7 +1294,8 @@ function renderPurchasesTable(purchases) {
                             <td>${escapeHtml(p.consumable_name)}</td>
                             <td>${p.quantity} ${escapeHtml(p.unit)}</td>
                             <td>${(p.price !== null && p.price !== undefined) ? '$' + Number(p.price).toFixed(2) : '-'}</td>
-                            <td><button class="btn-delete" data-id="${p.id}">Delete</button></td>
+                            <td>${escapeHtml(p.actor_name || '—')}</td>
+                            <td>${isAdult() ? `<button class="btn-delete" data-id="${p.id}">Delete</button>` : ''}</td>
                         </tr>
                     `).join('')}
                 </tbody>
@@ -1312,37 +1308,6 @@ function renderPurchasesTable(purchases) {
 
     container.querySelectorAll('.btn-delete').forEach(btn => {
         btn.addEventListener('click', () => deletePurchase(parseInt(btn.dataset.id)));
-    });
-}
-
-function renderManageList() {
-    const container = document.getElementById('manage-items-list');
-
-    if (consumables.length === 0) {
-        container.innerHTML = '<div class="empty-state"><p>No items to manage</p></div>';
-        return;
-    }
-
-    container.innerHTML = consumables.map(item => {
-        const usageRate = item.custom_usage_rate || item.default_usage_rate;
-        return `
-            <div class="list-item">
-                <div class="list-item-row">
-                    <div class="list-item-name">${escapeHtml(item.name)}</div>
-                    <div class="list-item-quantity">${item.current_quantity || 0} ${escapeHtml(item.unit)}</div>
-                </div>
-                <div class="list-item-meta">
-                    <span class="list-item-category">${escapeHtml(item.category_icon)} ${escapeHtml(item.category_name)}</span>
-                    <span class="list-item-usage">${usageRate}/${escapeHtml(item.usage_rate_period.charAt(0))}</span>
-                    <span class="list-item-min">Min: ${item.min_stock_level}</span>
-                    <button class="btn-edit" data-id="${item.id}">Edit</button>
-                </div>
-            </div>
-        `;
-    }).join('');
-
-    container.querySelectorAll('.btn-edit').forEach(btn => {
-        btn.addEventListener('click', () => openEditModal(parseInt(btn.dataset.id)));
     });
 }
 
@@ -1379,7 +1344,7 @@ async function handleAddItem(e) {
         name: document.getElementById('new-item-name').value,
         unit: document.getElementById('new-item-unit').value,
         default_usage_rate: parseFloat(document.getElementById('new-item-usage-rate').value),
-        usage_rate_period: document.getElementById('new-item-usage-period').value,
+        usage_rate_period: 'week',
         min_stock_level: parseFloat(document.getElementById('new-item-min-stock').value),
         notes: document.getElementById('new-item-notes').value
     };
@@ -1390,7 +1355,7 @@ async function handleAddItem(e) {
     });
 
     document.getElementById('add-item-form').reset();
-    await loadManageItems();
+    await loadInventory();
 }
 
 async function handleEditItem(e) {
@@ -1404,7 +1369,7 @@ async function handleEditItem(e) {
         name: document.getElementById('edit-item-name').value,
         unit: document.getElementById('edit-item-unit').value,
         default_usage_rate: parseFloat(document.getElementById('edit-item-usage-rate').value),
-        usage_rate_period: document.getElementById('edit-item-usage-period').value,
+        usage_rate_period: 'week',
         min_stock_level: parseFloat(document.getElementById('edit-item-min-stock').value),
         notes: document.getElementById('edit-item-notes').value
     };
@@ -1563,7 +1528,6 @@ async function openEditModal(id) {
     document.getElementById('edit-item-name').value = item.name;
     document.getElementById('edit-item-unit').value = item.unit;
     document.getElementById('edit-item-usage-rate').value = item.default_usage_rate;
-    document.getElementById('edit-item-usage-period').value = item.usage_rate_period;
     document.getElementById('edit-item-custom-rate').value = item.custom_usage_rate || '';
     document.getElementById('edit-item-quantity').value = item.current_quantity || 0;
     document.getElementById('edit-item-min-stock').value = item.min_stock_level;
@@ -1592,6 +1556,7 @@ function openSettingsModal() {
     applyRoleUi();
     renderSettingsMembers();
     loadWeatherSettings();
+    loadHaSettings();
     document.getElementById('settings-modal').classList.remove('hidden');
 }
 
@@ -1639,6 +1604,21 @@ async function saveWeatherLocation(event) {
             status.hidden = false;
             status.textContent = err.message || 'Could not save weather location';
         }
+    }
+}
+
+async function loadHaSettings() {
+    const status = document.getElementById('settings-ha-status');
+    if (!status) return;
+    try {
+        const data = await api('/settings/ha');
+        status.textContent = data.message || (data.connected ? 'Connected' : 'Not connected');
+        status.classList.toggle('ha-ready', !!data.connected);
+        status.classList.toggle('ha-missing', !data.connected);
+    } catch (err) {
+        status.textContent = err.message || 'Could not check Home Assistant';
+        status.classList.remove('ha-ready');
+        status.classList.add('ha-missing');
     }
 }
 
@@ -1723,7 +1703,7 @@ async function openFabPurchase() {
     }
 
     if (consumables.length === 0) {
-        alert('No items available. Add items first in Manage Items.');
+        alert('No items available. Add items first in Inventory → Stock.');
         return;
     }
 
@@ -1745,7 +1725,8 @@ function renderPurchasesCards(purchases) {
             <div class="purchase-card-details">
                 <span class="purchase-card-quantity">${p.quantity} ${escapeHtml(p.unit)}</span>
                 <span class="purchase-card-price">${(p.price !== null && p.price !== undefined) ? '$' + Number(p.price).toFixed(2) : ''}</span>
-                <button class="btn-delete" data-id="${p.id}">Delete</button>
+                <span class="purchase-card-actor">${escapeHtml(p.actor_name || '')}</span>
+                ${isAdult() ? `<button class="btn-delete" data-id="${p.id}">Delete</button>` : ''}
             </div>
         </div>
     `).join('');
@@ -1889,10 +1870,10 @@ function renderItemCards(items, showUrgent) {
                     <button class="btn-usage" data-id="${item.id}" data-name="${escapeHtml(item.name)}" data-unit="${escapeHtml(item.unit)}">
                         Used
                     </button>
-                    <button class="btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
+                    ${isAdult() ? `<button class="btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
                         + Purchase
                     </button>
-                    <button class="btn-edit" data-id="${item.id}">Edit</button>
+                    <button class="btn-edit" data-id="${item.id}">Edit</button>` : ''}
                 </div>
             </div>
         `;
