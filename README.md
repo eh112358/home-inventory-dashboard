@@ -4,7 +4,7 @@ Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Shopp
 
 ## Features
 
-- **Home** composition — calm “what needs a human today” glance (Need-to-Buy, chores due, pet care due)
+- **Home** composition — one calm “Today” surface: due chores and pet care you can mark done, Need-to-Buy actions, and a Shopping / AnyList glance
 - **Inventory module** — Need-to-Buy, stock, purchases, manage items
 - **Shopping** — Need-to-Buy list with a one-way push to AnyList through Home Assistant
 - **Chores** — create, assign, complete with cadence (daily / weekly / as needed)
@@ -75,7 +75,7 @@ The app comes with common household items pre-configured with estimated usage ra
 ## Usage
 
 1. **First login** — Sign in as Admin (bootstrapped from `APP_PASSWORD`, or set on first visit). Add the rest of the household with a PIN or password.
-2. **Home** — See today’s callouts (Need-to-Buy, chores due, pet care due)
+2. **Home** — See what needs a person today (chores, pet care, Need-to-Buy) and the shopping glance
 3. **Inventory → Need to buy** — Items below min stock and low-stock warnings
 4. **Inventory → Stock** — View quantities; tap **Used** when you open/consume an item
 5. **Inventory → Purchases** — Log purchases to increase inventory
