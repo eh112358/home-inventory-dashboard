@@ -5,29 +5,42 @@
 }
 
 :root {
-    --primary: #2563eb;
-    --primary-dark: #1d4ed8;
-    --danger: #dc2626;
-    --danger-dark: #b91c1c;
-    --warning: #f59e0b;
-    --success: #10b981;
-    --gray-50: #f9fafb;
-    --gray-100: #f3f4f6;
-    --gray-200: #e5e7eb;
-    --gray-300: #d1d5db;
-    --gray-400: #9ca3af;
-    --gray-500: #6b7280;
-    --gray-600: #4b5563;
-    --gray-700: #374151;
-    --gray-800: #1f2937;
-    --gray-900: #111827;
+    --primary: #2c5344;
+    --primary-dark: #214036;
+    --danger: #9b3a2f;
+    --danger-dark: #7c2e26;
+    --warning: #b5812d;
+    --success: #2f6b4f;
+    --ink: #1c2822;
+    --paper: #f4f1ea;
+    --mist: #e4ebe4;
+    --line: rgba(28, 40, 34, 0.12);
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --font-body: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+    --gray-50: #f7f5f0;
+    --gray-100: #efece4;
+    --gray-200: #e0dbd0;
+    --gray-300: #cfc8ba;
+    --gray-400: #9a9386;
+    --gray-500: #6f6a60;
+    --gray-600: #534f47;
+    --gray-700: #3c3933;
+    --gray-800: #2a2824;
+    --gray-900: #1c1b18;
 }
 
 body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
-    background: var(--gray-100);
-    color: var(--gray-800);
+    font-family: var(--font-body);
+    background: var(--paper);
+    color: var(--ink);
     line-height: 1.5;
+}
+
+body.on-home {
+    background:
+        radial-gradient(1200px 480px at 8% -10%, rgba(44, 83, 68, 0.16), transparent 55%),
+        radial-gradient(900px 420px at 100% 0%, rgba(90, 112, 92, 0.12), transparent 50%),
+        var(--paper);
 }
 
 .hidden {
@@ -143,20 +156,24 @@ body {
 
 /* Header */
 header {
-    background: white;
+    background: rgba(244, 241, 234, 0.92);
     padding: 1rem 2rem;
     display: flex;
     align-items: center;
     gap: 2rem;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    border-bottom: 1px solid var(--line);
     position: sticky;
     top: 0;
     z-index: 100;
+    backdrop-filter: blur(10px);
 }
 
 header h1 {
     color: var(--primary);
-    font-size: 1.5rem;
+    font-family: var(--font-display);
+    font-size: 1.45rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
 }
 
 /* Environment badge */
@@ -210,7 +227,7 @@ header nav {
 
 .nav-btn.active {
     background: var(--primary);
-    color: white;
+    color: #f7f4ee;
 }
 
 #settings-btn,
@@ -425,7 +442,7 @@ main {
 }
 
 .btn-usage:hover {
-    background: var(--primary-dark, #1d4ed8);
+    background: var(--primary-dark);
 }
 
 .btn-secondary {
@@ -1029,8 +1046,8 @@ header.compact #logout-btn {
         top: 0;
         left: 0;
         right: 0;
-        background: white;
-        border-bottom: 1px solid var(--gray-200);
+        background: var(--paper);
+        border-bottom: 1px solid var(--line);
         padding: 0.5rem 0;
         z-index: 100;
         justify-content: space-around;
@@ -1044,14 +1061,20 @@ header.compact #logout-btn {
     /* Header: scrolls with content, not sticky */
     header {
         position: relative;
-        padding: 0.75rem 1rem;
-        gap: 0.75rem;
+        padding: 0.65rem 1rem;
+        gap: 0.5rem;
         margin-top: 62px; /* Height of fixed mobile nav + spacing */
+        flex-wrap: wrap;
     }
 
     header h1 {
-        flex: 1;
+        flex: 1 1 auto;
         font-size: 1.1rem;
+        min-width: 0;
+    }
+
+    .signed-in-as {
+        display: none;
     }
 
     #settings-btn,
@@ -1249,115 +1272,210 @@ header.compact #logout-btn {
    Phase 1 shell — home composition + module chrome
    --------------------------------------------------------------------------- */
 
+#home-view {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 0 0 3rem;
+}
+
 .home-hero {
-    padding: 2rem 2rem 1rem;
-    background:
-        radial-gradient(ellipse at top left, rgba(37, 99, 235, 0.08), transparent 55%),
-        linear-gradient(180deg, #eef2ff 0%, var(--gray-100) 100%);
-    border-bottom: 1px solid var(--gray-200);
+    padding: 2.4rem 2rem 1.4rem;
 }
 
 .home-brand {
-    font-size: 0.85rem;
-    letter-spacing: 0.08em;
+    font-size: 0.78rem;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--primary);
     font-weight: 600;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.85rem;
+}
+
+.home-greeting {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    color: var(--gray-600);
+    margin-bottom: 0.2rem;
 }
 
 .home-hero h2 {
-    font-size: 1.75rem;
-    color: var(--gray-900);
-    margin-bottom: 0.35rem;
+    font-family: var(--font-display);
+    font-size: clamp(2.1rem, 5vw, 2.85rem);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    margin-bottom: 0.45rem;
+    line-height: 1.1;
 }
 
 .home-supporting {
     color: var(--gray-600);
-    max-width: 36rem;
+    max-width: 34rem;
+    font-size: 1.02rem;
 }
 
-.home-callouts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    gap: 0.75rem;
-    padding: 1.25rem 2rem;
-}
-
-.home-callout {
-    text-align: left;
-    border: 1px solid var(--gray-200);
-    background: white;
-    border-radius: 10px;
-    padding: 1rem;
-    cursor: pointer;
-    transition: border-color 0.15s, transform 0.15s;
-}
-
-.home-callout:hover {
-    border-color: var(--primary);
-    transform: translateY(-1px);
-}
-
-.home-callout.coming-soon {
-    opacity: 0.75;
-}
-
-.home-callout-label {
-    display: block;
-    font-size: 0.85rem;
-    color: var(--gray-500);
-    margin-bottom: 0.35rem;
-}
-
-.home-callout-count {
-    display: block;
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--gray-900);
-}
-
-.home-callout-preview {
-    display: block;
-    margin-top: 0.4rem;
-    font-size: 0.75rem;
-    color: var(--gray-500);
-    line-height: 1.35;
-}
-
-.home-modules {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    padding: 0 2rem 2rem;
-}
-
-.home-module-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.45rem 0.85rem;
-    border-radius: 8px;
-    border: 1px solid var(--gray-200);
-    background: white;
-    color: var(--gray-700);
+.home-stock-setup {
+    margin-top: 1rem;
+    padding: 0.55rem 0.95rem;
+    border: 1px solid var(--primary);
+    background: transparent;
+    color: var(--primary);
+    border-radius: 999px;
     cursor: pointer;
     font-size: 0.9rem;
 }
 
-.home-module-link:hover {
+.home-stock-setup:hover {
+    background: var(--primary);
+    color: #f7f4ee;
+}
+
+.home-due {
+    margin: 0 2rem;
+}
+
+.home-due-head h3,
+.home-shopping h3 {
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.home-due-list {
+    list-style: none;
+    margin-top: 0.85rem;
+    border-top: 1px solid var(--line);
+}
+
+.home-due-item {
+    display: grid;
+    grid-template-columns: 5.6rem 1fr auto;
+    gap: 0.85rem;
+    align-items: center;
+    padding: 0.85rem 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.home-due-kind {
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.home-due-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.home-due-title {
+    font-size: 1.02rem;
+    color: var(--ink);
+}
+
+.home-due-detail {
+    font-size: 0.85rem;
+    color: var(--gray-500);
+}
+
+.home-due-done,
+.home-due-open,
+.home-shopping-open {
+    min-height: 2.4rem;
+    padding: 0.4rem 0.85rem;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 0.85rem;
+}
+
+.home-due-done {
+    border: none;
+    background: var(--primary);
+    color: #f7f4ee;
+}
+
+.home-due-open,
+.home-shopping-open {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+}
+
+.home-due-done:hover {
+    background: var(--primary-dark);
+}
+
+.home-due-open:hover,
+.home-shopping-open:hover {
     border-color: var(--primary);
     color: var(--primary);
 }
 
-.pill-soon {
-    font-size: 0.65rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    background: var(--gray-200);
+.home-due-empty,
+.home-due-more {
+    margin-top: 0.9rem;
+    color: var(--gray-500);
+}
+
+.home-due-item.is-done {
+    opacity: 0.35;
+    transform: translateX(6px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.home-shopping {
+    margin-top: 1.15rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+.home-shopping p {
+    margin-top: 0.35rem;
     color: var(--gray-600);
-    padding: 0.1rem 0.4rem;
-    border-radius: 4px;
+    max-width: 28rem;
+}
+
+.home-enter .home-hero,
+.home-enter .home-due {
+    animation: home-rise 0.45s ease both;
+}
+
+.home-enter .home-due {
+    animation-delay: 0.06s;
+}
+
+.home-enter .home-due-item {
+    animation: home-rise 0.35s ease both;
+    animation-delay: var(--due-delay, 0ms);
+}
+
+@keyframes home-rise {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .home-enter .home-hero,
+    .home-enter .home-due,
+    .home-enter .home-due-item,
+    .home-due-item.is-done {
+        animation: none;
+        transition: none;
+        transform: none;
+    }
 }
 
 .module-subnav {
@@ -1633,8 +1751,7 @@ header.compact #logout-btn {
 
 @media (max-width: 768px) {
     .home-hero,
-    .home-callouts,
-    .home-modules,
+    .home-due,
     .module-subnav,
     #chores-view,
     #pets-view {
@@ -1642,8 +1759,48 @@ header.compact #logout-btn {
         padding-right: 1rem;
     }
 
+    .home-due {
+        margin: 1.15rem 1rem 0;
+        padding-left: 0;
+        padding-right: 0;
+    }
+
+    .home-brand {
+        display: none;
+    }
+
     .home-hero {
-        padding-top: 1.25rem;
+        padding-top: 1.1rem;
+        padding-left: 1rem;
+        padding-right: 1rem;
+        padding-bottom: 0.85rem;
+    }
+
+    .home-hero h2 {
+        font-size: 2rem;
+    }
+
+    #home-view {
+        padding-bottom: 5.5rem;
+    }
+
+    .home-due-item {
+        grid-template-columns: 1fr auto;
+        gap: 0.2rem 0.75rem;
+        padding: 0.7rem 0;
+    }
+
+    .home-due-kind {
+        grid-column: 1 / -1;
+    }
+
+    .home-shopping {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .home-shopping-open {
+        align-self: flex-start;
     }
 
     .module-stub {

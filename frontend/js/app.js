@@ -388,14 +388,16 @@ async function switchView(view) {
     const viewEl = document.getElementById(`${view}-view`);
     if (viewEl) viewEl.classList.remove('hidden');
 
+    document.body.classList.toggle('on-home', view === 'home');
+
     document.querySelectorAll('.nav-btn, .mobile-nav-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.view === view);
     });
 
-    // FAB is inventory-oriented
+    // FAB is inventory-oriented; keep home calm
     const fab = document.getElementById('fab-add');
     if (fab) {
-        fab.classList.toggle('hidden', view !== 'inventory' && view !== 'home');
+        fab.classList.toggle('hidden', view !== 'inventory');
     }
 
     switch (view) {
@@ -444,50 +446,101 @@ async function switchInventoryTab(tab) {
     }
 }
 
+function homeKindLabel(kind) {
+    if (kind === 'pet') return 'Pet care';
+    if (kind === 'chore') return 'Chore';
+    return 'Buy';
+}
+
+async function completeHomeAction(kind, id, row) {
+    const path = kind === 'pet'
+        ? `/pet-care-tasks/${id}/complete`
+        : `/chores/${id}/complete`;
+    if (row) row.classList.add('is-done');
+    try {
+        const result = await api(path, {
+            method: 'POST',
+            body: JSON.stringify({}),
+        });
+        if (result.error) {
+            if (row) row.classList.remove('is-done');
+            alert(result.error);
+            return;
+        }
+        await loadHome();
+    } catch (err) {
+        if (row) row.classList.remove('is-done');
+        alert(err.message);
+    }
+}
+
 async function loadHome() {
     const data = await api('/home');
     stockSetupComplete = data.stock_setup_complete !== false;
 
-    document.getElementById('home-headline').textContent = data.headline || 'Today at home';
+    const greeting = document.getElementById('home-greeting');
+    if (greeting) greeting.textContent = data.greeting || '';
+    document.getElementById('home-headline').textContent = data.headline || 'Today';
     document.getElementById('home-supporting').textContent = data.supporting || '';
 
-    const callouts = document.getElementById('home-callouts');
-    callouts.innerHTML = (data.callouts || []).map(c => {
-        const soon = c.status === 'coming_soon';
-        const countText = soon && !c.count
-            ? 'Soon'
-            : String(c.count ?? 0);
-        const preview = (!soon && Array.isArray(c.preview) && c.preview.length)
-            ? c.preview.slice(0, 3).map(item => item.title || item.name).filter(Boolean).join(' · ')
-            : '';
+    const setupBtn = document.getElementById('home-stock-setup');
+    if (setupBtn) setupBtn.classList.toggle('hidden', !data.needs_stock_setup);
+
+    const list = document.getElementById('home-due-list');
+    const empty = document.getElementById('home-due-empty');
+    const more = document.getElementById('home-due-more');
+    const actions = Array.isArray(data.due_actions) ? data.due_actions : [];
+
+    list.innerHTML = actions.map((item, index) => {
+        const canComplete = item.action === 'complete';
+        const actionHtml = canComplete
+            ? `<button type="button" class="home-due-done" data-kind="${escapeHtml(item.kind)}" data-id="${escapeHtml(item.id)}">Done</button>`
+            : `<button type="button" class="home-due-open" data-module="${escapeHtml(item.module)}">Open</button>`;
         return `
-            <button type="button" class="home-callout ${soon ? 'coming-soon' : ''}" data-module="${escapeHtml(c.module)}">
-                <span class="home-callout-label">${escapeHtml(c.label)}</span>
-                <span class="home-callout-count">${escapeHtml(countText)}</span>
-                ${preview ? `<span class="home-callout-preview">${escapeHtml(preview)}</span>` : ''}
-            </button>
+            <li class="home-due-item home-due-${escapeHtml(item.kind)}" style="--due-delay: ${index * 40}ms">
+                <span class="home-due-kind">${escapeHtml(homeKindLabel(item.kind))}</span>
+                <span class="home-due-copy">
+                    <span class="home-due-title">${escapeHtml(item.title)}</span>
+                    <span class="home-due-detail">${escapeHtml(item.detail || '')}</span>
+                </span>
+                ${actionHtml}
+            </li>
         `;
     }).join('');
 
-    callouts.querySelectorAll('[data-module]').forEach(btn => {
-        btn.addEventListener('click', () => navigateTo(btn.dataset.module));
-    });
+    empty.classList.toggle('hidden', actions.length > 0);
+    list.classList.toggle('hidden', actions.length === 0);
 
-    const modules = document.getElementById('home-modules');
-    modules.innerHTML = (data.modules || []).map(m => `
-        <button type="button" class="home-module-link" data-module="${escapeHtml(m.id)}">
-            ${escapeHtml(m.label)}
-            ${m.status === 'coming_soon' ? '<span class="pill-soon">Soon</span>' : ''}
-        </button>
-    `).join('');
-
-    modules.querySelectorAll('[data-module]').forEach(btn => {
-        btn.addEventListener('click', () => navigateTo(btn.dataset.module));
-    });
-
-    if (data.needs_stock_setup) {
-        // Banner lives on inventory overview; also nudge from home supporting text
+    const leftover = data.due_more || {};
+    const leftoverBits = [];
+    if (leftover.pet) leftoverBits.push(`${leftover.pet} more pet care`);
+    if (leftover.chore) leftoverBits.push(`${leftover.chore} more chore${leftover.chore === 1 ? '' : 's'}`);
+    if (leftover.buy) leftoverBits.push(`${leftover.buy} more to buy`);
+    if (leftoverBits.length) {
+        more.textContent = leftoverBits.join(' · ');
+        more.classList.remove('hidden');
+    } else {
+        more.textContent = '';
+        more.classList.add('hidden');
     }
+
+    list.querySelectorAll('.home-due-done').forEach(btn => {
+        btn.addEventListener('click', () => {
+            completeHomeAction(btn.dataset.kind, btn.dataset.id, btn.closest('.home-due-item'));
+        });
+    });
+    list.querySelectorAll('.home-due-open').forEach(btn => {
+        btn.addEventListener('click', () => navigateTo(btn.dataset.module || 'inventory'));
+    });
+
+    const glance = data.shopping_glance || {};
+    const glanceEl = document.getElementById('home-shopping-glance');
+    if (glanceEl) glanceEl.textContent = glance.line || '';
+
+    const homeView = document.getElementById('home-view');
+    homeView.classList.remove('home-enter');
+    void homeView.offsetWidth;
+    homeView.classList.add('home-enter');
 }
 
 function cadenceLabel(cadence) {

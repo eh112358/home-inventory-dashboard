@@ -763,9 +763,23 @@ class TestHomeAndModules:
         assert 'supporting' in data
         assert 'callouts' in data
         assert 'modules' in data
+        assert 'due_actions' in data
+        assert 'shopping_glance' in data
+        assert 'greeting' in data
+        assert data['headline'] == 'Today'
+        assert isinstance(data['due_actions'], list)
+        assert len(data['due_actions']) <= 8
+        glance = data['shopping_glance']
+        assert 'count' in glance
+        assert 'ha_configured' in glance
+        assert 'line' in glance
+        assert 'token' not in glance
+        payload_text = json.dumps(data).lower()
+        assert 'ha_token' not in payload_text
         module_ids = {m['id'] for m in data['modules']}
         assert module_ids == {'inventory', 'shopping', 'chores', 'pets'}
         assert data['household']['member_count'] >= 1
+        assert data['household']['member_name'] == 'Admin'
 
     def test_modules_list(self, authenticated_client):
         response = authenticated_client.get('/api/modules')
@@ -1358,6 +1372,87 @@ class TestShoppingBridge:
                     text = handle.read().lower()
                 for needle in banned:
                     assert needle not in text, f'{path} contains {needle}'
+
+
+class TestHomeCompositionUx:
+    def test_home_hides_need_to_buy_before_stock_setup(self, authenticated_client):
+        home = json.loads(authenticated_client.get('/api/home').data)
+        assert home['needs_stock_setup'] is True
+        assert all(action['kind'] != 'buy' for action in home['due_actions'])
+        assert home['due_counts']['buy'] == 0
+        assert 'stock setup' in home['shopping_glance']['line'].lower()
+
+    def test_due_chore_and_pet_appear_as_actions(self, authenticated_client):
+        chore = json.loads(authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({'title': 'Dishes', 'cadence': 'daily'}),
+            content_type='application/json',
+        ).data)
+        pet = json.loads(authenticated_client.post(
+            '/api/pets',
+            data=json.dumps({'name': 'Maple', 'species': 'dog'}),
+            content_type='application/json',
+        ).data)
+        task = json.loads(authenticated_client.post(
+            f"/api/pets/{pet['id']}/tasks",
+            data=json.dumps({'title': 'Walk', 'cadence': 'daily'}),
+            content_type='application/json',
+        ).data)
+
+        home = json.loads(authenticated_client.get('/api/home').data)
+        kinds = {(a['kind'], a['id'], a['title']) for a in home['due_actions']}
+        assert ('chore', chore['id'], 'Dishes') in kinds
+        assert ('pet', task['id'], 'Walk') in kinds
+        chore_action = next(a for a in home['due_actions'] if a['kind'] == 'chore')
+        pet_action = next(a for a in home['due_actions'] if a['kind'] == 'pet')
+        assert chore_action['action'] == 'complete'
+        assert pet_action['action'] == 'complete'
+        assert 'Maple' in pet_action['detail']
+
+        done = authenticated_client.post(
+            f"/api/chores/{chore['id']}/complete",
+            data=json.dumps({}),
+            content_type='application/json',
+        )
+        assert done.status_code == 201
+        home_after = json.loads(authenticated_client.get('/api/home').data)
+        assert all(
+            not (a['kind'] == 'chore' and a['id'] == chore['id'])
+            for a in home_after['due_actions']
+        )
+
+    def test_need_to_buy_actions_after_setup(self, authenticated_client):
+        authenticated_client.post(
+            '/api/setup/stock',
+            data=json.dumps({'items': []}),
+            content_type='application/json',
+        )
+        home = json.loads(authenticated_client.get('/api/home').data)
+        assert home['due_counts']['buy'] > 0
+        buy_actions = [a for a in home['due_actions'] if a['kind'] == 'buy']
+        assert buy_actions
+        assert buy_actions[0]['action'] == 'open'
+        assert buy_actions[0]['module'] == 'inventory'
+        assert len(home['due_actions']) <= 8
+        assert home['due_more']['buy'] >= 0
+        assert home['shopping_glance']['count'] == home['due_counts']['buy']
+        assert home['shopping_glance']['ha_configured'] is False
+
+    def test_shopping_glance_configured_without_token(self, authenticated_client, monkeypatch):
+        monkeypatch.setenv('HA_URL', 'http://ha.test:8123')
+        monkeypatch.setenv('HA_TOKEN', 'secret-ha-token')
+        monkeypatch.setenv('HA_TODO_ENTITY', 'todo.groceries')
+        authenticated_client.post(
+            '/api/setup/stock',
+            data=json.dumps({'items': []}),
+            content_type='application/json',
+        )
+        home = json.loads(authenticated_client.get('/api/home').data)
+        glance = home['shopping_glance']
+        assert glance['ha_configured'] is True
+        assert glance['todo_entity'] == 'todo.groceries'
+        dumped = json.dumps(home)
+        assert 'secret-ha-token' not in dumped
 
 
 if __name__ == '__main__':

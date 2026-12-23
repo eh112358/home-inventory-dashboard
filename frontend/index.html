@@ -73,11 +73,28 @@
         <main id="home-view" class="view">
             <section class="home-hero">
                 <p class="home-brand">Family Home</p>
-                <h2 id="home-headline">Today at home</h2>
+                <p id="home-greeting" class="home-greeting"></p>
+                <h2 id="home-headline">Today</h2>
                 <p id="home-supporting" class="home-supporting"></p>
+                <div class="home-shopping" aria-labelledby="home-shopping-heading">
+                    <div>
+                        <h3 id="home-shopping-heading">Shopping</h3>
+                        <p id="home-shopping-glance"></p>
+                    </div>
+                    <button type="button" class="home-shopping-open" data-view="shopping">Open Shopping</button>
+                </div>
+                <button type="button" id="home-stock-setup" class="home-stock-setup hidden" data-view="inventory">
+                    Set current stock
+                </button>
             </section>
-            <section class="home-callouts" id="home-callouts" aria-label="What needs attention"></section>
-            <section class="home-modules" id="home-modules" aria-label="Modules"></section>
+            <section class="home-due" aria-labelledby="home-due-heading">
+                <div class="home-due-head">
+                    <h3 id="home-due-heading">Needs a person</h3>
+                </div>
+                <ul id="home-due-list" class="home-due-list"></ul>
+                <p id="home-due-empty" class="home-due-empty hidden">Nothing needs a person right now.</p>
+                <p id="home-due-more" class="home-due-more hidden"></p>
+            </section>
         </main>
 
         <!-- Inventory module (existing inventory surfaces) -->
