@@ -1,7 +1,7 @@
 """Shopping module: Need-to-Buy list + one-way push to HA todo → AnyList."""
 from flask import Blueprint, jsonify, request
 
-from common import login_required, resolve_stock_setup_complete
+from common import adult_required, login_required, resolve_stock_setup_complete
 from database import get_db
 from ha_client import (
     HaError,
@@ -61,7 +61,7 @@ def get_shopping():
 
 
 @shopping_bp.route('/api/shopping/push', methods=['POST'])
-@login_required
+@adult_required
 def push_need_to_buy():
     """Push Need-to-Buy item names to the configured HA todo entity."""
     data = request.get_json(silent=True) or {}

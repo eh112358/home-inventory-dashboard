@@ -6,7 +6,7 @@ Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Shopp
 
 - **Home** composition — one calm “Today” surface: due chores and pet care you can mark done, Need-to-Buy actions, a Shopping / AnyList glance, and ambient weather (conditions plus high/low)
 - **Weather** — Open-Meteo, no API key. Default location is south of Lebanon, Tennessee. Adults can change latitude and longitude in Settings. If the forecast cannot be fetched, Home still loads.
-- **Inventory module** — Need-to-Buy, stock, purchases, manage items
+- **Inventory module** — Need-to-Buy, stock (including add/edit items), and purchases
 - **Shopping** — Need-to-Buy list with a one-way push to AnyList through Home Assistant
 - **Chores** — create, assign, complete with cadence (daily / weekly / as needed)
 - **Animals** — pets, care routines, who-did-it logs
@@ -14,7 +14,7 @@ Self-hosted LAN family dashboard (Flask / SQLite / vanilla JS). Inventory, Shopp
 - **Log usage** (“Used”) to decrement stock — keeps days-left honest (stock truth model B)
 - First-run stock setup so seed zeros do not flood Need-to-Buy
 - Versioned SQLite migrations + household foundations (`members`, chores/pets/shopping tables)
-- **Named household logins** — each person signs in with a PIN or password; chores and pet care stamp the signed-in member
+- **Named household logins** — each person signs in with a PIN or password; chores, pet care, purchases, and usage stamp the signed-in member
 - Voice and aisle UX stay in AnyList; this app never talks to AnyList’s cloud
 - Usage rate estimation based on a family of 5 (2 adults, 3 young children)
 
@@ -78,14 +78,14 @@ The app comes with common household items pre-configured with estimated usage ra
 1. **First login** — Sign in as Admin (bootstrapped from `APP_PASSWORD`, or set on first visit). Add the rest of the household with a PIN or password.
 2. **Home** — See what needs a person today (chores, pet care, Need-to-Buy), the shopping glance, and local weather
 3. **Inventory → Need to buy** — Items below min stock and low-stock warnings
-4. **Inventory → Stock** — View quantities; tap **Used** when you open/consume an item
-5. **Inventory → Purchases** — Log purchases to increase inventory
-6. **Inventory → Manage** — Add/edit/delete consumable types and adjust usage rates
-7. **Shopping** — See Need-to-Buy and push those names to AnyList when Home Assistant is configured
-8. **Chores** — Create chores, assign them, mark done (recorded as the signed-in person)
-9. **Animals** — Add pets, schedule care routines, log care as the signed-in person
+4. **Inventory → Stock** — View quantities; tap **Used** when you open/consume an item. Adults add or edit items here; usage rates are per week.
+5. **Inventory → Purchases** — Adults log purchases to increase inventory
+6. **Shopping** — See Need-to-Buy. Adults can push those names to AnyList when Home Assistant is configured
+7. **Chores** — Create chores, assign them, mark done (recorded as the signed-in person)
+8. **Animals** — Add pets, schedule care routines, log care as the signed-in person
+9. **Settings** — Shows whether Home Assistant is connected. The token is never displayed. Adults can change the weather place.
 
-Kids and guests can use chores, animals, inventory, and shopping. Backup/restore and household login management stay with adults.
+Kids and guests can use chores, animals, shopping Need-to-Buy, and inventory stock/usage. Catalog edits, purchase logging, AnyList push, backup/restore, and household login management stay with adults.
 
 Module routes: `/`, `/inventory`, `/inventory/stock`, `/shopping`, `/chores`, `/pets`.
 

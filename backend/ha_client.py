@@ -109,6 +109,54 @@ def ha_config_status():
     }
 
 
+def _network_allowed():
+    """Skip live Home Assistant pings during tests unless a test re-enables them."""
+    try:
+        from flask import current_app, has_app_context
+        if has_app_context() and current_app.config.get('TESTING'):
+            return False
+    except Exception:
+        return True
+    return True
+
+
+def ha_connection_status():
+    """Settings-facing HA status. Reports connected vs configured; never the token."""
+    status = ha_config_status()
+    payload = {
+        'configured': bool(status.get('configured')),
+        'connected': False,
+        'todo_entity': status.get('todo_entity'),
+        'message': status.get('message') or 'Home Assistant is not configured.',
+    }
+    if not payload['configured']:
+        return payload
+
+    if not _network_allowed():
+        payload['message'] = (
+            'Home Assistant is configured. Connection is checked outside tests.'
+        )
+        return payload
+
+    try:
+        _status, body = _request('GET', '/api/')
+        reachable = isinstance(body, dict) or body is None
+        payload['connected'] = reachable
+        if reachable:
+            entity = payload['todo_entity']
+            payload['message'] = (
+                f'Connected to Home Assistant. Need-to-Buy can push to {entity}.'
+            )
+        else:
+            payload['message'] = 'Home Assistant is configured but did not answer the status check.'
+    except HaError as exc:
+        payload['connected'] = False
+        payload['message'] = (
+            f'Home Assistant is configured but not reachable. {exc}'
+        )
+    return payload
+
+
 def _request(method, path, payload=None, query=''):
     url, token, _entity = ha_settings()
     target = f'{url}{path}{query}'

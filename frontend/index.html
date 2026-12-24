@@ -104,7 +104,6 @@
                 <button type="button" class="subnav-btn active" data-inventory-tab="overview">Need to buy</button>
                 <button type="button" class="subnav-btn" data-inventory-tab="stock">Stock</button>
                 <button type="button" class="subnav-btn" data-inventory-tab="purchases">Purchases</button>
-                <button type="button" class="subnav-btn" data-inventory-tab="manage">Manage</button>
             </div>
 
             <div id="inventory-tab-overview" class="inventory-tab">
@@ -140,41 +139,7 @@
             </div>
 
             <div id="inventory-tab-stock" class="inventory-tab hidden">
-                <div class="section">
-                    <h2>Current Inventory</h2>
-                    <div class="filter-bar">
-                        <select id="inventory-category-filter">
-                            <option value="">All Categories</option>
-                        </select>
-                    </div>
-                    <div id="inventory-list" class="items-list"></div>
-                </div>
-            </div>
-
-            <div id="inventory-tab-purchases" class="inventory-tab hidden">
-                <div class="section">
-                    <div class="section-header">
-                        <h2>Log New Purchase</h2>
-                    </div>
-                    <form id="purchase-form" class="form-inline">
-                        <select id="purchase-item" required>
-                            <option value="">Select Item</option>
-                        </select>
-                        <input type="number" id="purchase-quantity" placeholder="Quantity" step="0.1" min="0" required>
-                        <input type="date" id="purchase-date">
-                        <input type="number" id="purchase-price" placeholder="Price (optional)" step="0.01" min="0">
-                        <button type="submit">Add Purchase</button>
-                    </form>
-                </div>
-
-                <div class="section">
-                    <h2>Recent Purchases</h2>
-                    <div id="purchases-list"></div>
-                </div>
-            </div>
-
-            <div id="inventory-tab-manage" class="inventory-tab hidden">
-                <div class="section">
+                <div class="section adult-only" id="add-item-section">
                     <div class="section-header">
                         <h2>Add New Item</h2>
                     </div>
@@ -195,12 +160,7 @@
                             <label>Usage Rate</label>
                             <div class="usage-input">
                                 <input type="number" id="new-item-usage-rate" step="0.1" min="0" required>
-                                <span>per</span>
-                                <select id="new-item-usage-period">
-                                    <option value="day">day</option>
-                                    <option value="week" selected>week</option>
-                                    <option value="month">month</option>
-                                </select>
+                                <span>per week</span>
                             </div>
                         </div>
                         <div class="form-row">
@@ -216,15 +176,38 @@
                 </div>
 
                 <div class="section">
-                    <h2>Manage Existing Items</h2>
+                    <h2>Current Inventory</h2>
                     <div class="filter-bar">
-                        <select id="manage-category-filter">
+                        <select id="inventory-category-filter">
                             <option value="">All Categories</option>
                         </select>
                     </div>
-                    <div id="manage-items-list" class="items-list"></div>
+                    <div id="inventory-list" class="items-list"></div>
                 </div>
             </div>
+
+            <div id="inventory-tab-purchases" class="inventory-tab hidden">
+                <div class="section adult-only">
+                    <div class="section-header">
+                        <h2>Log New Purchase</h2>
+                    </div>
+                    <form id="purchase-form" class="form-inline">
+                        <select id="purchase-item" required>
+                            <option value="">Select Item</option>
+                        </select>
+                        <input type="number" id="purchase-quantity" placeholder="Quantity" step="0.1" min="0" required>
+                        <input type="date" id="purchase-date">
+                        <input type="number" id="purchase-price" placeholder="Price (optional)" step="0.01" min="0">
+                        <button type="submit">Add Purchase</button>
+                    </form>
+                </div>
+
+                <div class="section">
+                    <h2>Recent Purchases</h2>
+                    <div id="purchases-list"></div>
+                </div>
+            </div>
+
         </main>
 
         <!-- Shopping: Need-to-Buy → Home Assistant → AnyList -->
@@ -239,7 +222,7 @@
                 </p>
                 <p id="shopping-ha-status" class="ha-status"></p>
                 <div class="shopping-actions">
-                    <button type="button" id="shopping-push-btn">Push Need-to-Buy to AnyList</button>
+                    <button type="button" id="shopping-push-btn" class="adult-only">Push Need-to-Buy to AnyList</button>
                     <button type="button" class="btn-secondary" data-view="inventory">Open inventory Need-to-Buy</button>
                 </div>
                 <p id="shopping-push-result" class="shopping-push-result hidden"></p>
@@ -358,12 +341,7 @@
                     <label>Default Usage Rate</label>
                     <div class="usage-input">
                         <input type="number" id="edit-item-usage-rate" step="0.1" min="0" required>
-                        <span>per</span>
-                        <select id="edit-item-usage-period">
-                            <option value="day">day</option>
-                            <option value="week">week</option>
-                            <option value="month">month</option>
-                        </select>
+                        <span>per week</span>
                     </div>
                 </div>
                 <div class="form-row">
@@ -521,6 +499,11 @@
                     <button type="submit">Save weather location</button>
                 </form>
                 <p id="weather-location-status" class="settings-status" hidden></p>
+            </div>
+            <div class="settings-section" id="settings-ha-section">
+                <h4>Home Assistant</h4>
+                <p id="settings-ha-status" class="ha-status">Checking connection…</p>
+                <p>The access token stays in the server environment. Settings never shows it.</p>
             </div>
             <div class="settings-section adult-only" id="settings-household-section">
                 <h4>Household logins</h4>

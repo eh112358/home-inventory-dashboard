@@ -67,10 +67,10 @@ Provide a simple, reliable way to track household consumable inventory and know 
 
 ### Authentication
 - Named household members sign in with a PIN or password
-- Sessions bound to a member; chores and pet care stamp the signed-in person
+- Sessions bound to a member; chores, pet care, purchases, and usage stamp the signed-in person
 - Session cookies are httpOnly
 - Legacy `APP_PASSWORD` bootstraps Admin on upgrade if Admin has no credential yet
-- Kids and guests cannot manage household logins or backup/restore
+- Kids and guests can check off chores/pets, view Need-to-Buy, and log usage. Catalog edits, purchase logging, HA writes, backup/restore, and household login management stay with adults
 
 ### Mobile Support
 - Responsive design
@@ -153,7 +153,8 @@ home-inventory-dashboard/
 - `GET/POST/DELETE /api/purchases` - Purchase logging
 - `GET /api/dashboard` - Inventory Need-to-Buy data
 - `GET /api/shopping` - Shopping module: Need-to-Buy + HA bridge status (no token)
-- `POST /api/shopping/push` - One-way push of Need-to-Buy names to HA `todo.add_item`
+- `POST /api/shopping/push` - One-way push of Need-to-Buy names to HA `todo.add_item` (adults)
+- `GET /api/settings/ha` - Home Assistant connected/configured status for Settings (never the token)
 - `GET /api/stats` - Summary statistics
 - `GET/POST /api/backup/*` - Backup and restore (restore ⇒ restart container)
 
@@ -208,8 +209,8 @@ SPA module paths: `/`, `/home`, `/inventory`, `/inventory/<tab>`, `/shopping`, `
 ### Technical Improvements
 
 #### Standardize Usage Rates
-- Simplify to weekly-only usage rate calculations
-- Remove daily/monthly period options
+- Weekly-only usage rate calculations (day/month converted on upgrade)
+- Period options removed from the UI
 - Clearer, more consistent UI
 
 #### Code Consolidation

@@ -286,6 +286,8 @@ class TestConsumables:
         assert updated is not None
         assert updated['name'] == 'Updated Name'
         assert updated['unit'] == 'boxes'
+        assert updated['usage_rate_period'] == 'week'
+        assert updated['default_usage_rate'] == 10.0
 
     def test_delete_consumable(self, authenticated_client):
         """Test deleting a consumable."""
@@ -840,7 +842,7 @@ class TestMigrationsAndSpa:
 
     def test_spa_module_routes(self, client):
         for path in ('/', '/home', '/inventory', '/inventory/stock',
-                     '/shopping', '/chores', '/pets'):
+                     '/inventory/manage', '/shopping', '/chores', '/pets'):
             response = client.get(path)
             assert response.status_code == 200
             assert b'Family Home' in response.data
@@ -916,6 +918,38 @@ class TestMembers:
         assert authenticated_client.get('/api/backup/download').status_code == 403
         assert authenticated_client.get('/api/chores').status_code == 200
         assert authenticated_client.get('/api/pets').status_code == 200
+        assert authenticated_client.get('/api/shopping').status_code == 200
+        assert authenticated_client.post(
+            '/api/consumables',
+            data=json.dumps({
+                'category_id': 1, 'name': 'Kid Item', 'unit': 'x',
+                'default_usage_rate': 1, 'min_stock_level': 1,
+            }),
+            content_type='application/json',
+        ).status_code == 403
+        items = json.loads(authenticated_client.get('/api/consumables').data)
+        item_id = items[0]['id']
+        assert authenticated_client.put(
+            f'/api/inventory/{item_id}',
+            data=json.dumps({'current_quantity': 4}),
+            content_type='application/json',
+        ).status_code == 403
+        assert authenticated_client.post(
+            '/api/purchases',
+            data=json.dumps({'consumable_type_id': item_id, 'quantity': 1}),
+            content_type='application/json',
+        ).status_code == 403
+        assert authenticated_client.post(
+            '/api/shopping/push',
+            data=json.dumps({}),
+            content_type='application/json',
+        ).status_code == 403
+        usage = authenticated_client.post(
+            '/api/usage',
+            data=json.dumps({'consumable_type_id': item_id, 'quantity': 1}),
+            content_type='application/json',
+        )
+        assert usage.status_code == 201
         own = authenticated_client.patch(
             f"/api/members/{member['id']}",
             data=json.dumps({'credential': '9753'}),
@@ -1647,6 +1681,142 @@ class TestWeatherAmbient:
         assert denied.status_code == 403
         readable = client.get('/api/settings/weather')
         assert readable.status_code == 200
+
+
+class TestPhase1Leftovers:
+    def test_purchase_and_usage_stamp_session_member(self, authenticated_client):
+        items = json.loads(authenticated_client.get('/api/consumables').data)
+        item_id = items[0]['id']
+        admin_id = admin_member_id(authenticated_client)
+
+        created = authenticated_client.post(
+            '/api/purchases',
+            data=json.dumps({
+                'consumable_type_id': item_id,
+                'quantity': 2,
+                'actor_id': 999,
+            }),
+            content_type='application/json',
+        )
+        assert created.status_code == 201
+        purchases = json.loads(authenticated_client.get('/api/purchases').data)
+        assert purchases[0]['actor_id'] == admin_id
+        assert purchases[0]['actor_name'] == 'Admin'
+
+        authenticated_client.put(
+            f'/api/inventory/{item_id}',
+            data=json.dumps({'current_quantity': 8}),
+            content_type='application/json',
+        )
+        usage = authenticated_client.post(
+            '/api/usage',
+            data=json.dumps({
+                'consumable_type_id': item_id,
+                'quantity': 1,
+                'actor_id': 999,
+            }),
+            content_type='application/json',
+        )
+        assert usage.status_code == 201
+
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute(
+            'SELECT actor_id FROM usage_log ORDER BY id DESC LIMIT 1'
+        )
+        assert cursor.fetchone()['actor_id'] == admin_id
+        conn.close()
+
+    def test_guest_blocked_from_catalog_and_ha_write(self, authenticated_client):
+        member = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({
+                'name': 'Guest Pat',
+                'role': 'guest',
+                'credential': 'guest-password',
+            }),
+            content_type='application/json',
+        ).data)
+        login_as(
+            authenticated_client,
+            member_id=member['id'],
+            credential='guest-password',
+        )
+        assert authenticated_client.get('/api/shopping').status_code == 200
+        assert authenticated_client.post(
+            '/api/shopping/push',
+            data=json.dumps({}),
+            content_type='application/json',
+        ).status_code == 403
+        assert authenticated_client.delete('/api/consumables/1').status_code == 403
+        assert authenticated_client.get('/api/backup/download').status_code == 403
+
+    def test_settings_ha_status_never_includes_token(self, authenticated_client, monkeypatch):
+        monkeypatch.setenv('HA_URL', 'http://ha.test:8123')
+        monkeypatch.setenv('HA_TOKEN', 'secret-ha-token')
+        monkeypatch.setenv('HA_TODO_ENTITY', 'todo.groceries')
+        monkeypatch.setattr('ha_client._network_allowed', lambda: True)
+
+        def fake_request(method, path, payload=None, query=''):
+            assert method == 'GET'
+            assert path == '/api/'
+            return 200, {'message': 'API running.'}
+
+        monkeypatch.setattr('ha_client._request', fake_request)
+        response = authenticated_client.get('/api/settings/ha')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['configured'] is True
+        assert data['connected'] is True
+        dumped = json.dumps(data)
+        assert 'secret-ha-token' not in dumped
+        assert 'token' not in dumped.lower()
+
+    def test_settings_ha_unconfigured(self, authenticated_client, monkeypatch):
+        for key in ('HA_URL', 'HA_TOKEN', 'HA_TODO_ENTITY'):
+            monkeypatch.delenv(key, raising=False)
+            monkeypatch.setattr(Config, key, '', raising=False)
+        data = json.loads(authenticated_client.get('/api/settings/ha').data)
+        assert data['configured'] is False
+        assert data['connected'] is False
+        assert 'token' not in json.dumps(data).lower() or data.get('configured') is False
+        assert 'HA_TOKEN' in data['message'] or 'not configured' in data['message'].lower()
+
+    def test_seed_and_dashboard_use_weekly_rates(self, authenticated_client):
+        items = json.loads(authenticated_client.get('/api/consumables').data)
+        assert items
+        assert all(item['usage_rate_period'] == 'week' for item in items)
+        soap = next(i for i in items if i['name'] == 'Dish Soap')
+        authenticated_client.put(
+            f"/api/inventory/{soap['id']}",
+            data=json.dumps({'current_quantity': 0.46}),
+            content_type='application/json',
+        )
+        dashboard = json.loads(authenticated_client.get('/api/dashboard').data)
+        row = next(i for i in dashboard if i['id'] == soap['id'])
+        assert row['usage_rate_period'] == 'week'
+        # 0.46 / (0.23 per week / 7) ≈ 14 days
+        assert row['days_until_empty'] == 14.0
+
+    def test_kid_can_complete_chore(self, authenticated_client):
+        chore = json.loads(authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({'title': 'Trash', 'cadence': 'daily'}),
+            content_type='application/json',
+        ).data)
+        member = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Sam', 'role': 'kid', 'credential': '2468'}),
+            content_type='application/json',
+        ).data)
+        login_as(authenticated_client, member_id=member['id'], credential='2468')
+        done = authenticated_client.post(
+            f"/api/chores/{chore['id']}/complete",
+            data=json.dumps({}),
+            content_type='application/json',
+        )
+        assert done.status_code == 201
+        assert json.loads(done.data)['completion']['actor_name'] == 'Sam'
 
 
 if __name__ == '__main__':
