@@ -618,7 +618,7 @@ async function loadMembers() {
     const chips = document.getElementById('household-members');
     if (chips) {
         chips.innerHTML = householdMembers.map(m => `
-            <span class="member-chip">${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
+            <span class="member-chip member-chip-${escapeHtml(m.role)}">${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
         `).join('');
     }
     renderSettingsMembers();
@@ -651,7 +651,7 @@ function renderHouseholdSetupList() {
     const list = document.getElementById('household-setup-list');
     if (!list) return;
     list.innerHTML = householdMembers.map(m => `
-        <span class="member-chip">${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
+        <span class="member-chip member-chip-${escapeHtml(m.role)}">${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
     `).join('');
 }
 
@@ -874,8 +874,11 @@ async function loadPets() {
             <article class="pet-card">
                 <div class="pet-card-header">
                     <div>
-                        <h3>${escapeHtml(pet.name)}</h3>
-                        <p class="task-meta">${escapeHtml(pet.species || 'Animal')}${pet.due_count ? ` · ${pet.due_count} due` : ''}</p>
+                        <div class="pet-title-row">
+                            <h3>${escapeHtml(pet.name)}</h3>
+                            <span class="pet-species-pill">${escapeHtml(pet.species || 'Animal')}</span>
+                            ${pet.due_count ? `<span class="pet-due-pill">${pet.due_count} due</span>` : ''}
+                        </div>
                     </div>
                     <button type="button" class="btn btn-ghost-danger btn-sm btn-text" data-delete-pet="${pet.id}">Remove</button>
                 </div>
