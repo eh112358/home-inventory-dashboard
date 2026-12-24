@@ -403,10 +403,10 @@ async function switchView(view) {
         btn.classList.toggle('active', btn.dataset.view === view);
     });
 
-    // FAB is inventory-oriented; keep home calm
+    // FAB is inventory-oriented; keep home & purchases form calm
     const fab = document.getElementById('fab-add');
     if (fab) {
-        fab.classList.toggle('hidden', view !== 'inventory' || !isAdult());
+        fab.classList.toggle('hidden', view !== 'inventory' || inventoryTab === 'purchases' || !isAdult());
     }
 
     switch (view) {
@@ -438,6 +438,11 @@ async function switchInventoryTab(tab) {
     document.querySelectorAll('[data-inventory-tab]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.inventoryTab === inventoryTab);
     });
+
+    const fab = document.getElementById('fab-add');
+    if (fab && currentView === 'inventory') {
+        fab.classList.toggle('hidden', inventoryTab === 'purchases' || !isAdult());
+    }
 
     switch (inventoryTab) {
         case 'overview':
@@ -501,8 +506,8 @@ async function loadHome() {
     list.innerHTML = actions.map((item, index) => {
         const canComplete = item.action === 'complete';
         const actionHtml = canComplete
-            ? `<button type="button" class="home-due-done" data-kind="${escapeHtml(item.kind)}" data-id="${escapeHtml(item.id)}">Done</button>`
-            : `<button type="button" class="home-due-open" data-module="${escapeHtml(item.module)}">Open</button>`;
+            ? `<button type="button" class="btn btn-tonal btn-sm home-due-done" data-kind="${escapeHtml(item.kind)}" data-id="${escapeHtml(item.id)}">Done</button>`
+            : `<button type="button" class="btn btn-secondary btn-sm home-due-open" data-module="${escapeHtml(item.module)}">Open</button>`;
         return `
             <li class="home-due-item home-due-${escapeHtml(item.kind)}" style="--due-delay: ${index * 40}ms">
                 <span class="home-due-kind">${escapeHtml(homeKindLabel(item.kind))}</span>
@@ -631,7 +636,7 @@ function renderSettingsMembers() {
         <div class="settings-member-row" data-member-id="${m.id}">
             <span>${escapeHtml(m.name)} <small>${escapeHtml(m.role)}</small></span>
             <input type="password" class="member-credential-input" placeholder="New PIN or password">
-            <button type="button" class="btn-secondary set-member-credential">Set login</button>
+            <button type="button" class="btn btn-secondary btn-sm set-member-credential">Set login</button>
         </div>
     `).join('');
     wrap.querySelectorAll('.set-member-credential').forEach(btn => {
@@ -762,8 +767,8 @@ function renderTaskRow(item, kind) {
                 <span class="task-meta">${escapeHtml(metaBits.join(' · '))}</span>
             </div>
             <div class="task-actions">
-                <button type="button" class="btn-done" ${doneAttr}>Done</button>
-                <button type="button" class="btn-text" ${removeAttr}>Remove</button>
+                <button type="button" class="btn btn-tonal btn-sm btn-done" ${doneAttr}>Done</button>
+                <button type="button" class="btn btn-ghost-danger btn-sm btn-text" ${removeAttr}>Remove</button>
             </div>
         </div>
     `;
@@ -872,7 +877,7 @@ async function loadPets() {
                         <h3>${escapeHtml(pet.name)}</h3>
                         <p class="task-meta">${escapeHtml(pet.species || 'Animal')}${pet.due_count ? ` · ${pet.due_count} due` : ''}</p>
                     </div>
-                    <button type="button" class="btn-text" data-delete-pet="${pet.id}">Remove</button>
+                    <button type="button" class="btn btn-ghost-danger btn-sm btn-text" data-delete-pet="${pet.id}">Remove</button>
                 </div>
                 <form class="form-inline household-form add-pet-task-form" data-pet-id="${pet.id}">
                     <input type="text" name="title" placeholder="Routine (feed, walk, meds…)" maxlength="200" required>
@@ -881,7 +886,7 @@ async function loadPets() {
                         <option value="weekly">Weekly</option>
                         <option value="as_needed">As needed</option>
                     </select>
-                    <button type="submit">Add routine</button>
+                    <button type="submit" class="btn btn-secondary">Add routine</button>
                 </form>
                 <div class="task-list">${tasks}</div>
             </article>
@@ -1129,7 +1134,7 @@ function renderStockSetupBanner(needsSetup) {
         banner.className = 'stock-setup-banner';
         banner.innerHTML = `
             <p>Finish setting current stock so Need-to-Buy is based on what you actually have.</p>
-            <button type="button" id="stock-setup-banner-btn">Set stock now</button>
+            <button type="button" id="stock-setup-banner-btn" class="btn btn-primary btn-sm">Set stock now</button>
         `;
         overview.insertBefore(banner, overview.firstChild);
         document.getElementById('stock-setup-banner-btn').addEventListener('click', openStockSetupModal);
@@ -1183,10 +1188,10 @@ function renderItemsGrid(containerId, items, showUrgent) {
                     <span class="item-days ${daysClass}">${daysText}</span>
                 </div>
                 <div class="item-actions">
-                    ${isAdult() ? `<button class="btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
+                    ${isAdult() ? `<button type="button" class="btn btn-tonal btn-sm btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
                         + Purchase
                     </button>
-                    <button class="btn-edit" data-id="${item.id}">Edit</button>` : ''}
+                    <button type="button" class="btn btn-ghost btn-sm btn-edit" data-id="${item.id}">Edit</button>` : ''}
                 </div>
             </div>
         `;
@@ -1221,8 +1226,10 @@ function renderInventoryList() {
                     <span class="list-item-category">${escapeHtml(item.category_icon)} ${escapeHtml(item.category_name)}</span>
                     <span class="list-item-usage">${usageRate}/wk</span>
                     <span class="list-item-min">Min: ${item.min_stock_level}</span>
-                    <button class="btn-usage" data-id="${item.id}" data-name="${escapeHtml(item.name)}" data-unit="${escapeHtml(item.unit)}">Used</button>
-                    ${isAdult() ? `<button class="btn-edit" data-id="${item.id}">Edit</button>` : ''}
+                    <div class="list-item-actions">
+                        <button type="button" class="btn btn-secondary btn-sm btn-usage" data-id="${item.id}" data-name="${escapeHtml(item.name)}" data-unit="${escapeHtml(item.unit)}">Used</button>
+                        ${isAdult() ? `<button type="button" class="btn btn-ghost btn-sm btn-edit" data-id="${item.id}">Edit</button>` : ''}
+                    </div>
                 </div>
             </div>
         `;
@@ -1295,7 +1302,7 @@ function renderPurchasesTable(purchases) {
                             <td>${p.quantity} ${escapeHtml(p.unit)}</td>
                             <td>${(p.price !== null && p.price !== undefined) ? '$' + Number(p.price).toFixed(2) : '-'}</td>
                             <td>${escapeHtml(p.actor_name || '—')}</td>
-                            <td>${isAdult() ? `<button class="btn-delete" data-id="${p.id}">Delete</button>` : ''}</td>
+                            <td>${isAdult() ? `<button type="button" class="btn btn-ghost-danger btn-sm btn-delete" data-id="${p.id}">Delete</button>` : ''}</td>
                         </tr>
                     `).join('')}
                 </tbody>
@@ -1726,7 +1733,7 @@ function renderPurchasesCards(purchases) {
                 <span class="purchase-card-quantity">${p.quantity} ${escapeHtml(p.unit)}</span>
                 <span class="purchase-card-price">${(p.price !== null && p.price !== undefined) ? '$' + Number(p.price).toFixed(2) : ''}</span>
                 <span class="purchase-card-actor">${escapeHtml(p.actor_name || '')}</span>
-                ${isAdult() ? `<button class="btn-delete" data-id="${p.id}">Delete</button>` : ''}
+                ${isAdult() ? `<button type="button" class="btn btn-ghost-danger btn-sm btn-delete" data-id="${p.id}">Delete</button>` : ''}
             </div>
         </div>
     `).join('');
@@ -1867,13 +1874,13 @@ function renderItemCards(items, showUrgent) {
                     <span class="item-days ${daysClass}">${daysText}</span>
                 </div>
                 <div class="item-actions">
-                    <button class="btn-usage" data-id="${item.id}" data-name="${escapeHtml(item.name)}" data-unit="${escapeHtml(item.unit)}">
+                    <button type="button" class="btn btn-secondary btn-sm btn-usage" data-id="${item.id}" data-name="${escapeHtml(item.name)}" data-unit="${escapeHtml(item.unit)}">
                         Used
                     </button>
-                    ${isAdult() ? `<button class="btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
+                    ${isAdult() ? `<button type="button" class="btn btn-tonal btn-sm btn-purchase" data-id="${item.id}" data-name="${escapeHtml(item.name)}">
                         + Purchase
                     </button>
-                    <button class="btn-edit" data-id="${item.id}">Edit</button>` : ''}
+                    <button type="button" class="btn btn-ghost btn-sm btn-edit" data-id="${item.id}">Edit</button>` : ''}
                 </div>
             </div>
         `;
