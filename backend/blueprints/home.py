@@ -1,7 +1,7 @@
 """Home composition API — one glance of what needs a person today."""
 from datetime import datetime
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 
 from cadence import is_due
 from common import current_member, login_required, resolve_stock_setup_complete
@@ -99,6 +99,12 @@ def _cadence_label(cadence):
     return 'As needed'
 
 
+def _is_for_member(assignee_member_id, member_id):
+    if assignee_member_id is None:
+        return True
+    return bool(member_id and assignee_member_id == member_id)
+
+
 def _compose_due_actions(buy_items, chores, pet_tasks, member_id, limit=DUE_LIST_LIMIT):
     """Mix pet care, chores, and Need-to-Buy into one short actionable list."""
     actions = []
@@ -110,11 +116,16 @@ def _compose_due_actions(buy_items, chores, pet_tasks, member_id, limit=DUE_LIST
             'detail': f"{task['pet_name']} · {_cadence_label(task['cadence'])}",
             'module': 'pets',
             'action': 'complete',
+            'assignee_member_id': None,
+            'assignee_name': None,
+            'assigned_to_me': False,
+            'for_me': True,
         })
     for chore in chores:
-        assignee = chore.get('assignee_name') or 'Anyone'
-        if member_id and chore.get('assignee_member_id') == member_id:
-            assignee = 'You'
+        assignee_id = chore.get('assignee_member_id')
+        assignee_name = chore.get('assignee_name')
+        assigned_to_me = bool(member_id and assignee_id == member_id)
+        assignee = 'You' if assigned_to_me else (assignee_name or 'Anyone')
         actions.append({
             'kind': 'chore',
             'id': chore['id'],
@@ -122,6 +133,10 @@ def _compose_due_actions(buy_items, chores, pet_tasks, member_id, limit=DUE_LIST
             'detail': f'{assignee} · {_cadence_label(chore["cadence"])}',
             'module': 'chores',
             'action': 'complete',
+            'assignee_member_id': assignee_id,
+            'assignee_name': assignee_name,
+            'assigned_to_me': assigned_to_me,
+            'for_me': _is_for_member(assignee_id, member_id),
         })
     for item in buy_items:
         qty = item['current_quantity']
@@ -134,6 +149,10 @@ def _compose_due_actions(buy_items, chores, pet_tasks, member_id, limit=DUE_LIST
             'detail': qty_text,
             'module': 'inventory',
             'action': 'open',
+            'assignee_member_id': None,
+            'assignee_name': None,
+            'assigned_to_me': False,
+            'for_me': True,
         })
 
     # Prefer living care and chores over a long restock list, then fill the rest.
@@ -188,17 +207,36 @@ def _shopping_glance(needs_purchase, setup_complete):
     }
 
 
-def _supporting_line(setup_complete, pet_due, chores_due, needs_purchase):
+def _supporting_line(
+    setup_complete,
+    pet_due,
+    chores_due,
+    needs_purchase,
+    scope='all',
+    other_chores_due=0,
+):
     if not setup_complete:
         return 'Set current stock so Need-to-Buy stays quiet.'
     people_due = pet_due + chores_due
     if people_due == 0 and needs_purchase == 0:
+        if scope == 'mine' and other_chores_due > 0:
+            noun = 'chore' if other_chores_due == 1 else 'chores'
+            return f'You are caught up. {other_chores_due} {noun} assigned to others.'
         return 'The house is caught up.'
     bits = []
     if people_due:
-        bits.append(
-            f'{people_due} thing{"s" if people_due != 1 else ""} need a person'
-        )
+        if scope == 'mine':
+            noun = 'thing' if people_due == 1 else 'things'
+            bits.append(f'{people_due} {noun} for you')
+        else:
+            phrase = (
+                '1 thing needs a person'
+                if people_due == 1
+                else f'{people_due} things need a person'
+            )
+            bits.append(phrase)
+    elif scope == 'mine' and other_chores_due > 0:
+        bits.append('Your chores and pet care are caught up')
     if needs_purchase:
         bits.append(
             f'{needs_purchase} item{"s" if needs_purchase != 1 else ""} to buy'
@@ -213,6 +251,8 @@ def get_home():
     member = current_member()
     member_id = member['id'] if member else None
     member_name = member['name'] if member else None
+    member_role = member['role'] if member else None
+    scope = 'mine' if request.args.get('scope') == 'mine' else 'all'
 
     conn = get_db()
     cursor = conn.cursor()
@@ -239,7 +279,15 @@ def get_home():
 
     due_chores = _due_chores(cursor)
     due_pets = _due_pet_tasks(cursor)
-    chores_due = len(due_chores)
+    all_chores_due = len(due_chores)
+    for_me_chores = [
+        item for item in due_chores
+        if _is_for_member(item.get('assignee_member_id'), member_id)
+    ]
+    for_me_chores_due = len(for_me_chores)
+    other_chores_due = all_chores_due - for_me_chores_due
+    scoped_chores = for_me_chores if scope == 'mine' else due_chores
+    chores_due = len(scoped_chores)
     pet_due = len(due_pets)
 
     conn.close()
@@ -249,9 +297,12 @@ def get_home():
             'id': item['id'],
             'title': item['title'],
             'cadence': item['cadence'],
+            'assignee_member_id': item['assignee_member_id'],
             'assignee_name': item['assignee_name'],
+            'assigned_to_me': bool(member_id and item['assignee_member_id'] == member_id),
+            'for_me': _is_for_member(item['assignee_member_id'], member_id),
         }
-        for item in due_chores[:5]
+        for item in scoped_chores[:5]
     ]
     pet_preview = [
         {
@@ -264,11 +315,16 @@ def get_home():
     ]
 
     due_actions, due_more = _compose_due_actions(
-        buy_items, due_chores, due_pets, member_id
+        buy_items, scoped_chores, due_pets, member_id
     )
     shopping_glance = _shopping_glance(needs_purchase, setup_complete)
     supporting = _supporting_line(
-        setup_complete, pet_due, chores_due, needs_purchase
+        setup_complete,
+        pet_due,
+        chores_due,
+        needs_purchase,
+        scope=scope,
+        other_chores_due=other_chores_due,
     )
     try:
         weather = weather_glance()
@@ -279,6 +335,8 @@ def get_home():
         'headline': 'Today',
         'greeting': _greeting(member_name),
         'supporting': supporting,
+        'scope': scope,
+        'other_chores_due': other_chores_due,
         'stock_setup_complete': setup_complete,
         'needs_stock_setup': (not setup_complete) and total_items > 0,
         'due_actions': due_actions,
@@ -287,6 +345,22 @@ def get_home():
             'buy': needs_purchase,
             'chores': chores_due,
             'pets': pet_due,
+        },
+        'counts_by_scope': {
+            'mine': {
+                'buy': needs_purchase,
+                'chores': for_me_chores_due,
+                'pets': pet_due,
+                'people': pet_due + for_me_chores_due,
+                'total': pet_due + for_me_chores_due + needs_purchase,
+            },
+            'all': {
+                'buy': needs_purchase,
+                'chores': all_chores_due,
+                'pets': pet_due,
+                'people': pet_due + all_chores_due,
+                'total': pet_due + all_chores_due + needs_purchase,
+            },
         },
         'shopping_glance': shopping_glance,
         'weather': weather,
@@ -323,6 +397,8 @@ def get_home():
         'household': {
             'member_count': member_count,
             'member_name': member_name,
+            'member_id': member_id,
+            'member_role': member_role,
         },
         'modules': [
             {'id': 'inventory', 'label': 'Inventory', 'status': 'ready'},

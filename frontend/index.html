@@ -139,6 +139,16 @@
             <section class="home-due" aria-labelledby="home-due-heading">
                 <div class="home-due-head">
                     <h3 id="home-due-heading">Needs a person</h3>
+                    <div class="segmented-control" id="home-scope-toggle" role="group" aria-label="Filter items by assignment">
+                        <button type="button" class="segmented-btn" data-home-scope="mine" aria-pressed="false">
+                            <span>For me</span>
+                            <span class="segmented-count" id="home-scope-mine-count">0</span>
+                        </button>
+                        <button type="button" class="segmented-btn" data-home-scope="all" aria-pressed="false">
+                            <span>Everyone</span>
+                            <span class="segmented-count" id="home-scope-all-count">0</span>
+                        </button>
+                    </div>
                 </div>
                 <ul id="home-due-list" class="home-due-list"></ul>
                 <p id="home-due-empty" class="home-due-empty hidden">Nothing needs a person right now.</p>
@@ -334,10 +344,27 @@
                 </form>
             </div>
 
+            <div class="scope-bar" id="chores-scope-bar">
+                <div class="segmented-control" id="chores-scope-toggle" role="group" aria-label="Filter chores by assignment">
+                    <button type="button" class="segmented-btn" data-chores-scope="mine" aria-pressed="false">
+                        <span>For me</span>
+                        <span class="segmented-count" id="chores-scope-mine-count">0</span>
+                    </button>
+                    <button type="button" class="segmented-btn" data-chores-scope="all" aria-pressed="false">
+                        <span>Everyone</span>
+                        <span class="segmented-count" id="chores-scope-all-count">0</span>
+                    </button>
+                </div>
+                <p id="chore-actor-label" class="actor-label"></p>
+            </div>
+
             <div class="section section-accent-ochre">
                 <div class="section-header">
-                    <h2>Due now</h2>
-                    <p id="chore-actor-label" class="actor-label"></p>
+                    <div class="section-title-group">
+                        <h2 id="chores-due-heading">Due now</h2>
+                        <span id="chores-due-count" class="section-count">0</span>
+                    </div>
+                    <p id="chores-due-scope-note" class="section-scope-note"></p>
                 </div>
                 <div id="chores-due-list" class="task-list"></div>
                 <p id="chores-due-empty" class="empty-note hidden">Nothing due — daily and weekly chores are caught up.</p>
@@ -345,7 +372,11 @@
 
             <div class="section section-accent-pine">
                 <div class="section-header">
-                    <h2>All chores</h2>
+                    <div class="section-title-group">
+                        <h2 id="chores-all-heading">All chores</h2>
+                        <span id="chores-all-count" class="section-count">0</span>
+                    </div>
+                    <p id="chores-all-scope-note" class="section-scope-note"></p>
                 </div>
                 <div id="chores-all-list" class="task-list"></div>
                 <p id="chores-all-empty" class="empty-note hidden">No chores yet. Add one above.</p>

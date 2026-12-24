@@ -36,6 +36,10 @@ let householdMembers = [];
 let currentMember = null;
 let householdSetupComplete = true;
 let homeWeatherTimer = null;
+let homeScope = 'all';
+let choresScope = 'all';
+let scopeMemberId = null;
+let latestChores = [];
 
 const MODULE_VIEWS = new Set(['home', 'inventory', 'shopping', 'chores', 'pets']);
 const HOME_WEATHER_REFRESH_MS = 30 * 60 * 1000;
@@ -125,6 +129,27 @@ function setupEventListeners() {
         });
     });
 
+    // Assignment scope toggles (Home & Chores)
+    document.querySelectorAll('[data-home-scope]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nextScope = btn.dataset.homeScope === 'mine' ? 'mine' : 'all';
+            if (nextScope === homeScope) return;
+            homeScope = nextScope;
+            syncScopeToggle('[data-home-scope]', homeScope);
+            loadHome();
+        });
+    });
+
+    document.querySelectorAll('[data-chores-scope]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nextScope = btn.dataset.choresScope === 'mine' ? 'mine' : 'all';
+            if (nextScope === choresScope) return;
+            choresScope = nextScope;
+            syncScopeToggle('[data-chores-scope]', choresScope);
+            renderChores(latestChores);
+        });
+    });
+
     // Compact header on scroll (desktop only)
     window.addEventListener('scroll', () => {
         const header = document.querySelector('header');
@@ -196,6 +221,39 @@ function setupEventListeners() {
 // Auth functions
 function isAdult() {
     return currentMember && currentMember.role === 'adult';
+}
+
+function defaultScopeForMember(member) {
+    return member && member.role !== 'adult' ? 'mine' : 'all';
+}
+
+function syncDefaultScopesForMember() {
+    const memberId = currentMember ? currentMember.id : null;
+    if (memberId !== scopeMemberId) {
+        const scope = defaultScopeForMember(currentMember);
+        homeScope = scope;
+        choresScope = scope;
+        scopeMemberId = memberId;
+    }
+}
+
+function isItemForCurrentMember(item) {
+    if (!item) return false;
+    const assigneeId = item.assignee_member_id;
+    if (assigneeId === null || assigneeId === undefined || assigneeId === '') {
+        return true;
+    }
+    if (!currentMember) return false;
+    return Number(assigneeId) === Number(currentMember.id);
+}
+
+function syncScopeToggle(selector, activeScope) {
+    document.querySelectorAll(selector).forEach(btn => {
+        const scope = btn.dataset.homeScope || btn.dataset.choresScope;
+        const isActive = scope === activeScope;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
 }
 
 function applyRoleUi() {
@@ -298,6 +356,7 @@ async function handleLogin(e) {
 async function handleLogout() {
     await api('/auth/logout', { method: 'POST' });
     currentMember = null;
+    scopeMemberId = null;
     showLogin();
 }
 
@@ -324,6 +383,7 @@ async function showApp() {
         currentMember = auth.member;
         householdSetupComplete = !!auth.household_setup_complete;
     }
+    syncDefaultScopesForMember();
     applyRoleUi();
 
     await loadCategories();
@@ -486,7 +546,10 @@ async function completeHomeAction(kind, id, row) {
 }
 
 async function loadHome() {
-    const data = await api('/home');
+    syncDefaultScopesForMember();
+    syncScopeToggle('[data-home-scope]', homeScope);
+
+    const data = await api(`/home?scope=${encodeURIComponent(homeScope)}`);
     stockSetupComplete = data.stock_setup_complete !== false;
 
     const greeting = document.getElementById('home-greeting');
@@ -498,10 +561,26 @@ async function loadHome() {
     const setupBtn = document.getElementById('home-stock-setup');
     if (setupBtn) setupBtn.classList.toggle('hidden', !data.needs_stock_setup);
 
+    const countsByScope = data.counts_by_scope || {};
+    const mineCountEl = document.getElementById('home-scope-mine-count');
+    const allCountEl = document.getElementById('home-scope-all-count');
+    const rawActions = Array.isArray(data.due_actions) ? data.due_actions : [];
+    const actions = homeScope === 'mine'
+        ? rawActions.filter(isItemForCurrentMember)
+        : rawActions;
+
+    if (mineCountEl) {
+        const mineTotal = countsByScope.mine ? countsByScope.mine.total : rawActions.filter(isItemForCurrentMember).length;
+        mineCountEl.textContent = String(mineTotal);
+    }
+    if (allCountEl) {
+        const allTotal = countsByScope.all ? countsByScope.all.total : rawActions.length;
+        allCountEl.textContent = String(allTotal);
+    }
+
     const list = document.getElementById('home-due-list');
     const empty = document.getElementById('home-due-empty');
     const more = document.getElementById('home-due-more');
-    const actions = Array.isArray(data.due_actions) ? data.due_actions : [];
 
     list.innerHTML = actions.map((item, index) => {
         const canComplete = item.action === 'complete';
@@ -519,6 +598,27 @@ async function loadHome() {
             </li>
         `;
     }).join('');
+
+    if (actions.length === 0) {
+        if (homeScope === 'mine') {
+            const otherChores = Number(data.other_chores_due || 0);
+            if (otherChores > 0) {
+                const phrase = otherChores === 1 ? '1 chore is' : `${otherChores} chores are`;
+                empty.innerHTML = `Nothing due for you right now. ${escapeHtml(phrase)} assigned to others — <button type="button" class="inline-switch-btn" data-switch-home-scope="all">switch to Everyone</button>.`;
+            } else {
+                empty.innerHTML = 'Nothing due for you right now. You can <button type="button" class="inline-switch-btn" data-switch-home-scope="all">switch to Everyone</button> anytime to see the whole household.';
+            }
+            empty.querySelectorAll('[data-switch-home-scope]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    homeScope = 'all';
+                    syncScopeToggle('[data-home-scope]', homeScope);
+                    loadHome();
+                });
+            });
+        } else {
+            empty.textContent = 'Nothing needs a person right now.';
+        }
+    }
 
     empty.classList.toggle('hidden', actions.length > 0);
     list.classList.toggle('hidden', actions.length === 0);
@@ -749,7 +849,19 @@ async function updateMemberCredential(memberId, credential) {
 function renderTaskRow(item, kind) {
     const dueClass = item.is_due ? 'task-row due' : 'task-row';
     const metaBits = [cadenceLabel(item.cadence)];
-    if (kind === 'chore' && item.assignee_name) metaBits.push(item.assignee_name);
+    if (kind === 'chore') {
+        const isMine = currentMember
+            && item.assignee_member_id !== null
+            && item.assignee_member_id !== undefined
+            && Number(item.assignee_member_id) === Number(currentMember.id);
+        if (isMine) {
+            metaBits.push('You');
+        } else if (item.assignee_name) {
+            metaBits.push(item.assignee_name);
+        } else {
+            metaBits.push('Anyone');
+        }
+    }
     if (kind === 'pet' && item.pet_name) metaBits.push(item.pet_name);
     if (item.last_actor_name && item.last_completed_at) {
         metaBits.push(`Last: ${item.last_actor_name}`);
@@ -774,20 +886,77 @@ function renderTaskRow(item, kind) {
     `;
 }
 
-async function loadChores() {
-    await loadMembers();
-    const chores = await api('/chores');
-    if (!Array.isArray(chores)) return;
-    const due = chores.filter(c => c.is_due);
+function renderChores(chores) {
+    syncDefaultScopesForMember();
+    syncScopeToggle('[data-chores-scope]', choresScope);
+
+    const allChores = Array.isArray(chores) ? chores : [];
+    const forMeAll = allChores.filter(isItemForCurrentMember);
+    const scopedAll = choresScope === 'mine' ? forMeAll : allChores;
+    const allDue = allChores.filter(c => c.is_due);
+    const forMeDue = forMeAll.filter(c => c.is_due);
+    const scopedDue = choresScope === 'mine' ? forMeDue : allDue;
+    const otherDueCount = allDue.length - forMeDue.length;
+    const otherAllCount = allChores.length - forMeAll.length;
+
+    const mineCountEl = document.getElementById('chores-scope-mine-count');
+    const allCountEl = document.getElementById('chores-scope-all-count');
+    const dueCountEl = document.getElementById('chores-due-count');
+    const allSectionCountEl = document.getElementById('chores-all-count');
+    const dueScopeNote = document.getElementById('chores-due-scope-note');
+    const allScopeNote = document.getElementById('chores-all-scope-note');
+
+    if (mineCountEl) mineCountEl.textContent = String(forMeAll.length);
+    if (allCountEl) allCountEl.textContent = String(allChores.length);
+    if (dueCountEl) dueCountEl.textContent = String(scopedDue.length);
+    if (allSectionCountEl) allSectionCountEl.textContent = String(scopedAll.length);
+
+    const scopeNoteText = choresScope === 'mine' ? 'For you & anyone' : 'Whole household';
+    if (dueScopeNote) dueScopeNote.textContent = scopeNoteText;
+    if (allScopeNote) allScopeNote.textContent = scopeNoteText;
+
     const dueList = document.getElementById('chores-due-list');
     const dueEmpty = document.getElementById('chores-due-empty');
     const allList = document.getElementById('chores-all-list');
     const allEmpty = document.getElementById('chores-all-empty');
 
-    dueList.innerHTML = due.map(c => renderTaskRow(c, 'chore')).join('');
-    dueEmpty.classList.toggle('hidden', due.length > 0);
-    allList.innerHTML = chores.map(c => renderTaskRow(c, 'chore')).join('');
-    allEmpty.classList.toggle('hidden', chores.length > 0);
+    dueList.innerHTML = scopedDue.map(c => renderTaskRow(c, 'chore')).join('');
+    allList.innerHTML = scopedAll.map(c => renderTaskRow(c, 'chore')).join('');
+
+    if (scopedDue.length === 0) {
+        if (choresScope === 'mine') {
+            if (otherDueCount > 0) {
+                const phrase = otherDueCount === 1 ? '1 due chore is' : `${otherDueCount} due chores are`;
+                dueEmpty.innerHTML = `Nothing due for you right now. ${escapeHtml(phrase)} assigned to others — <button type="button" class="inline-switch-btn" data-switch-chores-scope="all">switch to Everyone</button>.`;
+            } else {
+                dueEmpty.innerHTML = 'Nothing due for you right now. Switch to <button type="button" class="inline-switch-btn" data-switch-chores-scope="all">Everyone</button> anytime to check the whole household.';
+            }
+        } else {
+            dueEmpty.textContent = 'Nothing due — daily and weekly chores are caught up.';
+        }
+    }
+
+    if (scopedAll.length === 0) {
+        if (choresScope === 'mine' && otherAllCount > 0) {
+            const phrase = otherAllCount === 1 ? '1 chore is' : `${otherAllCount} chores are`;
+            allEmpty.innerHTML = `No chores assigned to you or anyone yet. ${escapeHtml(phrase)} assigned to others — <button type="button" class="inline-switch-btn" data-switch-chores-scope="all">switch to Everyone</button>.`;
+        } else {
+            allEmpty.textContent = 'No chores yet. Add one above.';
+        }
+    }
+
+    dueEmpty.classList.toggle('hidden', scopedDue.length > 0);
+    allEmpty.classList.toggle('hidden', scopedAll.length > 0);
+
+    [dueEmpty, allEmpty].forEach(el => {
+        el.querySelectorAll('[data-switch-chores-scope]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                choresScope = 'all';
+                syncScopeToggle('[data-chores-scope]', choresScope);
+                renderChores(latestChores);
+            });
+        });
+    });
 
     dueList.querySelectorAll('[data-complete-chore]').forEach(btn => {
         btn.addEventListener('click', () => completeChore(btn.dataset.completeChore));
@@ -801,6 +970,14 @@ async function loadChores() {
     allList.querySelectorAll('[data-delete-chore]').forEach(btn => {
         btn.addEventListener('click', () => deleteChore(btn.dataset.deleteChore));
     });
+}
+
+async function loadChores() {
+    await loadMembers();
+    const chores = await api('/chores');
+    if (!Array.isArray(chores)) return;
+    latestChores = chores;
+    renderChores(latestChores);
 }
 
 async function handleAddChore(e) {
