@@ -1,5 +1,5 @@
 """Chore lists: create, assign, complete, with simple cadence due logic."""
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, session
 
 from cadence import is_due, validate_cadence
 from common import (
@@ -35,19 +35,22 @@ CHORE_SELECT = '''
 '''
 
 
-def _serialize_chore(cursor, row):
+def _serialize_chore(cursor, row, member_id=None):
     item = dict(row)
     item['is_due'] = is_due(item['cadence'], item['last_completed_at'])
     item['last_actor_name'] = member_name(cursor, item.get('last_actor_id'))
+    assignee_id = item.get('assignee_member_id')
+    item['assigned_to_me'] = bool(member_id and assignee_id == member_id)
+    item['for_me'] = (assignee_id is None) or item['assigned_to_me']
     return item
 
 
-def _chore_row(cursor, chore_id):
+def _chore_row(cursor, chore_id, member_id=None):
     cursor.execute(CHORE_SELECT + ' WHERE c.id = ?', (chore_id,))
     row = cursor.fetchone()
     if not row:
         return None
-    return _serialize_chore(cursor, row)
+    return _serialize_chore(cursor, row, member_id=member_id)
 
 
 @chores_bp.route('/api/chores', methods=['GET'])
@@ -55,6 +58,8 @@ def _chore_row(cursor, chore_id):
 def list_chores():
     due_only = request.args.get('due') == '1'
     include_inactive = request.args.get('all') == '1'
+    scope = 'mine' if request.args.get('scope') == 'mine' else 'all'
+    member_id = session.get('member_id')
 
     conn = get_db()
     cursor = conn.cursor()
@@ -65,8 +70,10 @@ def list_chores():
     ''')
     chores = []
     for row in cursor.fetchall():
-        item = _serialize_chore(cursor, row)
+        item = _serialize_chore(cursor, row, member_id=member_id)
         if due_only and not item['is_due']:
+            continue
+        if scope == 'mine' and not item['for_me']:
             continue
         chores.append(item)
     conn.close()
@@ -106,7 +113,7 @@ def create_chore():
     ''', (title, cadence, assignee_member_id, notes))
     chore_id = cursor.lastrowid
     conn.commit()
-    item = _chore_row(cursor, chore_id)
+    item = _chore_row(cursor, chore_id, member_id=session.get('member_id'))
     conn.close()
     return jsonify(item), 201
 
@@ -178,7 +185,7 @@ def update_chore(chore_id):
         params
     )
     conn.commit()
-    item = _chore_row(cursor, chore_id)
+    item = _chore_row(cursor, chore_id, member_id=session.get('member_id'))
     conn.close()
     return jsonify(item)
 
@@ -239,7 +246,7 @@ def complete_chore(chore_id):
         WHERE cc.id = ?
     ''', (completion_id,))
     completion = dict(cursor.fetchone())
-    chore = _chore_row(cursor, chore_id)
+    chore = _chore_row(cursor, chore_id, member_id=session.get('member_id'))
     conn.close()
     return jsonify({'completion': completion, 'chore': chore}), 201
 

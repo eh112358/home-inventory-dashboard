@@ -1819,5 +1819,283 @@ class TestPhase1Leftovers:
         assert json.loads(done.data)['completion']['actor_name'] == 'Sam'
 
 
+class TestAssignmentFiltering:
+    def _seed_assignments(self, client):
+        admin_id = admin_member_id(client)
+        riley = json.loads(client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Riley', 'role': 'kid', 'credential': '1357'}),
+            content_type='application/json',
+        ).data)
+        admin_chore = json.loads(client.post(
+            '/api/chores',
+            data=json.dumps({
+                'title': 'Take out trash',
+                'cadence': 'weekly',
+                'assignee_member_id': admin_id,
+            }),
+            content_type='application/json',
+        ).data)
+        riley_chore = json.loads(client.post(
+            '/api/chores',
+            data=json.dumps({
+                'title': 'Unload dishwasher',
+                'cadence': 'daily',
+                'assignee_member_id': riley['id'],
+            }),
+            content_type='application/json',
+        ).data)
+        anyone_chore = json.loads(client.post(
+            '/api/chores',
+            data=json.dumps({
+                'title': 'Wipe kitchen counters',
+                'cadence': 'daily',
+            }),
+            content_type='application/json',
+        ).data)
+        as_needed_admin = json.loads(client.post(
+            '/api/chores',
+            data=json.dumps({
+                'title': 'Clean gutters',
+                'cadence': 'as_needed',
+                'assignee_member_id': admin_id,
+            }),
+            content_type='application/json',
+        ).data)
+        pet = json.loads(client.post(
+            '/api/pets',
+            data=json.dumps({'name': 'Maple', 'species': 'dog'}),
+            content_type='application/json',
+        ).data)
+        pet_task = json.loads(client.post(
+            f"/api/pets/{pet['id']}/tasks",
+            data=json.dumps({'title': 'Feed', 'cadence': 'daily'}),
+            content_type='application/json',
+        ).data)
+        items = json.loads(client.get('/api/consumables').data)
+        milk = next(i for i in items if i['name'] == 'Milk')
+        client.post(
+            '/api/setup/stock',
+            data=json.dumps({
+                'items': [
+                    {
+                        'consumable_type_id': item['id'],
+                        'current_quantity': 0 if item['id'] == milk['id'] else item['min_stock_level'] + 5,
+                    }
+                    for item in items
+                ]
+            }),
+            content_type='application/json',
+        )
+        return {
+            'admin_id': admin_id,
+            'riley': riley,
+            'admin_chore': admin_chore,
+            'riley_chore': riley_chore,
+            'anyone_chore': anyone_chore,
+            'as_needed_admin': as_needed_admin,
+            'pet_task': pet_task,
+            'milk': milk,
+        }
+
+    def test_home_exposes_assignment_metadata_and_scope_filtering(self, authenticated_client):
+        seeded = self._seed_assignments(authenticated_client)
+
+        # Default /api/home (scope=all) as Admin includes all due chores + pet care
+        home_admin = json.loads(authenticated_client.get('/api/home').data)
+        assert home_admin['scope'] == 'all'
+        assert home_admin['other_chores_due'] == 1
+        assert home_admin['counts_by_scope']['all']['chores'] == 3
+        assert home_admin['counts_by_scope']['mine']['chores'] == 2
+        assert home_admin['household']['member_id'] == seeded['admin_id']
+        assert home_admin['household']['member_role'] == 'adult'
+
+        by_key = {(a['kind'], a['id']): a for a in home_admin['due_actions']}
+        admin_action = by_key[('chore', seeded['admin_chore']['id'])]
+        riley_action = by_key[('chore', seeded['riley_chore']['id'])]
+        anyone_action = by_key[('chore', seeded['anyone_chore']['id'])]
+        pet_action = by_key[('pet', seeded['pet_task']['id'])]
+
+        assert admin_action['assignee_member_id'] == seeded['admin_id']
+        assert admin_action['assignee_name'] == 'Admin'
+        assert admin_action['assigned_to_me'] is True
+        assert admin_action['for_me'] is True
+
+        assert riley_action['assignee_member_id'] == seeded['riley']['id']
+        assert riley_action['assignee_name'] == 'Riley'
+        assert riley_action['assigned_to_me'] is False
+        assert riley_action['for_me'] is False
+
+        assert anyone_action['assignee_member_id'] is None
+        assert anyone_action['assignee_name'] is None
+        assert anyone_action['assigned_to_me'] is False
+        assert anyone_action['for_me'] is True
+
+        assert pet_action['assignee_member_id'] is None
+        assert pet_action['assigned_to_me'] is False
+        assert pet_action['for_me'] is True
+
+        buy_action = by_key[('buy', seeded['milk']['id'])]
+        assert buy_action['assignee_member_id'] is None
+        assert buy_action['assigned_to_me'] is False
+        assert buy_action['for_me'] is True
+
+        # Admin requesting scope=mine excludes Riley's chore
+        home_admin_mine = json.loads(authenticated_client.get('/api/home?scope=mine').data)
+        assert home_admin_mine['scope'] == 'mine'
+        mine_chore_ids = {a['id'] for a in home_admin_mine['due_actions'] if a['kind'] == 'chore'}
+        assert mine_chore_ids == {seeded['admin_chore']['id'], seeded['anyone_chore']['id']}
+        assert any(a['kind'] == 'pet' and a['id'] == seeded['pet_task']['id'] for a in home_admin_mine['due_actions'])
+        assert home_admin_mine['due_counts']['chores'] == 2
+        assert '3 things for you' in home_admin_mine['supporting']
+        assert '1 item to buy' in home_admin_mine['supporting']
+
+        # Sign in as Riley (kid): scope=mine shows Riley + Anyone + pet care, hides Admin
+        login_as(authenticated_client, member_id=seeded['riley']['id'], credential='1357')
+        home_riley_mine = json.loads(authenticated_client.get('/api/home?scope=mine').data)
+        assert home_riley_mine['scope'] == 'mine'
+        assert home_riley_mine['household']['member_role'] == 'kid'
+        riley_chore_ids = {a['id'] for a in home_riley_mine['due_actions'] if a['kind'] == 'chore'}
+        assert riley_chore_ids == {seeded['riley_chore']['id'], seeded['anyone_chore']['id']}
+        assert seeded['admin_chore']['id'] not in riley_chore_ids
+        assert any(a['kind'] == 'pet' and a['id'] == seeded['pet_task']['id'] for a in home_riley_mine['due_actions'])
+        riley_action_mine = next(
+            a for a in home_riley_mine['due_actions']
+            if a['kind'] == 'chore' and a['id'] == seeded['riley_chore']['id']
+        )
+        assert riley_action_mine['assigned_to_me'] is True
+        assert riley_action_mine['for_me'] is True
+        assert home_riley_mine['other_chores_due'] == 1
+
+        # Riley toggling to scope=all sees Admin's chore too
+        home_riley_all = json.loads(authenticated_client.get('/api/home?scope=all').data)
+        all_chore_ids = {a['id'] for a in home_riley_all['due_actions'] if a['kind'] == 'chore'}
+        assert seeded['admin_chore']['id'] in all_chore_ids
+        assert seeded['riley_chore']['id'] in all_chore_ids
+        assert seeded['anyone_chore']['id'] in all_chore_ids
+
+    def test_home_scope_mine_is_not_truncated_by_others_chores(self, authenticated_client):
+        admin_id = admin_member_id(authenticated_client)
+        riley = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Riley', 'role': 'kid', 'credential': '1357'}),
+            content_type='application/json',
+        ).data)
+        for i in range(6):
+            authenticated_client.post(
+                '/api/chores',
+                data=json.dumps({
+                    'title': f'A{i} Admin chore',
+                    'cadence': 'daily',
+                    'assignee_member_id': admin_id,
+                }),
+                content_type='application/json',
+            )
+        riley_chore = json.loads(authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({
+                'title': 'Zebra Riley chore',
+                'cadence': 'daily',
+                'assignee_member_id': riley['id'],
+            }),
+            content_type='application/json',
+        ).data)
+
+        login_as(authenticated_client, member_id=riley['id'], credential='1357')
+        home_mine = json.loads(authenticated_client.get('/api/home?scope=mine').data)
+        chore_ids = [a['id'] for a in home_mine['due_actions'] if a['kind'] == 'chore']
+        assert chore_ids == [riley_chore['id']]
+        assert home_mine['due_more']['chore'] == 0
+        assert home_mine['other_chores_due'] == 6
+
+    def test_home_scope_mine_empty_when_only_others_have_chores(self, authenticated_client):
+        admin_id = admin_member_id(authenticated_client)
+        riley = json.loads(authenticated_client.post(
+            '/api/members',
+            data=json.dumps({'name': 'Riley', 'role': 'kid', 'credential': '1357'}),
+            content_type='application/json',
+        ).data)
+        authenticated_client.post(
+            '/api/chores',
+            data=json.dumps({
+                'title': 'Pay utility bill',
+                'cadence': 'weekly',
+                'assignee_member_id': admin_id,
+            }),
+            content_type='application/json',
+        )
+        # Mark stock setup complete with healthy stock so no buy items appear
+        items = json.loads(authenticated_client.get('/api/consumables').data)
+        authenticated_client.post(
+            '/api/setup/stock',
+            data=json.dumps({
+                'items': [
+                    {'consumable_type_id': item['id'], 'current_quantity': item['min_stock_level'] + 5}
+                    for item in items
+                ]
+            }),
+            content_type='application/json',
+        )
+
+        login_as(authenticated_client, member_id=riley['id'], credential='1357')
+        home_mine = json.loads(authenticated_client.get('/api/home?scope=mine').data)
+        assert home_mine['due_actions'] == []
+        assert home_mine['other_chores_due'] == 1
+        assert home_mine['counts_by_scope']['mine']['total'] == 0
+        assert home_mine['counts_by_scope']['all']['total'] == 1
+        assert 'caught up' in home_mine['supporting'].lower()
+
+    def test_chores_expose_assignment_metadata_and_scope_filter(self, authenticated_client):
+        seeded = self._seed_assignments(authenticated_client)
+
+        # As Admin: full list exposes assigned_to_me and for_me
+        chores_admin = json.loads(authenticated_client.get('/api/chores').data)
+        by_id = {c['id']: c for c in chores_admin}
+        assert by_id[seeded['admin_chore']['id']]['assigned_to_me'] is True
+        assert by_id[seeded['admin_chore']['id']]['for_me'] is True
+        assert by_id[seeded['riley_chore']['id']]['assigned_to_me'] is False
+        assert by_id[seeded['riley_chore']['id']]['for_me'] is False
+        assert by_id[seeded['anyone_chore']['id']]['assigned_to_me'] is False
+        assert by_id[seeded['anyone_chore']['id']]['for_me'] is True
+
+        # Sign in as Riley: scope=mine filters both all and due=1
+        login_as(authenticated_client, member_id=seeded['riley']['id'], credential='1357')
+        riley_all = json.loads(authenticated_client.get('/api/chores').data)
+        riley_by_id = {c['id']: c for c in riley_all}
+        assert riley_by_id[seeded['riley_chore']['id']]['assigned_to_me'] is True
+        assert riley_by_id[seeded['riley_chore']['id']]['for_me'] is True
+        assert riley_by_id[seeded['admin_chore']['id']]['for_me'] is False
+        assert riley_by_id[seeded['anyone_chore']['id']]['for_me'] is True
+
+        riley_mine = json.loads(authenticated_client.get('/api/chores?scope=mine').data)
+        assert {c['id'] for c in riley_mine} == {
+            seeded['riley_chore']['id'],
+            seeded['anyone_chore']['id'],
+        }
+
+        riley_due_mine = json.loads(authenticated_client.get('/api/chores?due=1&scope=mine').data)
+        assert {c['id'] for c in riley_due_mine} == {
+            seeded['riley_chore']['id'],
+            seeded['anyone_chore']['id'],
+        }
+
+        # Kid can still mark assigned chore and pet care done as themselves
+        done_chore = authenticated_client.post(
+            f"/api/chores/{seeded['riley_chore']['id']}/complete",
+            data=json.dumps({}),
+            content_type='application/json',
+        )
+        assert done_chore.status_code == 201
+        assert json.loads(done_chore.data)['completion']['actor_name'] == 'Riley'
+
+        done_pet = authenticated_client.post(
+            f"/api/pet-care-tasks/{seeded['pet_task']['id']}/complete",
+            data=json.dumps({}),
+            content_type='application/json',
+        )
+        assert done_pet.status_code == 201
+        assert json.loads(done_pet.data)['log']['actor_name'] == 'Riley'
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
